@@ -112,6 +112,7 @@ import com.orion.emu.xenvironment.components.ALSAComponent;
 import com.orion.emu.xenvironment.components.GuestProgramLauncherComponent;
 import com.orion.emu.xenvironment.components.MicrophoneComponent;
 import com.orion.emu.xenvironment.components.PulseAudioComponent;
+import com.orion.emu.xenvironment.components.RamBoosterComponent;
 import com.orion.emu.xenvironment.components.SysVSharedMemoryComponent;
 import com.orion.emu.xenvironment.components.XServerComponent;
 import com.orion.emu.xserver.Pointer;
@@ -1906,6 +1907,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
 
         // Add the launcher to our environment
         environment.addComponent(guestProgramLauncherComponent);
+        environment.addComponent(new RamBoosterComponent(container, shortcut));
 
         // Start all environment components (XServer, Audio, etc.)
         environment.startEnvironmentComponents();

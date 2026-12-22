@@ -62,6 +62,10 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
     private Container container;
     private final Shortcut shortcut;
 
+    public static int getPid() {
+        return pid;
+    }
+
     public void setWineInfo(WineInfo wineInfo) {
         this.wineInfo = wineInfo;
     }

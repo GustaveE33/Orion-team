@@ -969,6 +969,9 @@ class GameLibrary(context: Context) {
         "startupSelection" to c.startupSelection.toString(),
         "wincomponents" to over("wincomponents", Container.DEFAULT_WINCOMPONENTS, c.winComponents),
         "blockNetwork" to c.getExtra("blockNetwork", "0"),
+        "ramBoosterEnabled" to c.getExtra("ramBoosterEnabled", "0"),
+        "ramBoosterToastEnabled" to c.getExtra("ramBoosterToastEnabled", "1"),
+        "ramBoosterProfile" to c.getExtra("ramBoosterProfile", "smart"),
         "logConfig" to c.getExtra("logConfig", ""),
         "envVars" to c.envVars,
         "drives" to c.drives,
@@ -1020,6 +1023,9 @@ class GameLibrary(context: Context) {
                 "startupSelection" -> c.startupSelection = value.toByte()
                 "wincomponents" -> c.winComponents = value
                 "blockNetwork" -> c.putExtra("blockNetwork", value)
+                "ramBoosterEnabled" -> c.putExtra("ramBoosterEnabled", value)
+                "ramBoosterToastEnabled" -> c.putExtra("ramBoosterToastEnabled", value)
+                "ramBoosterProfile" -> c.putExtra("ramBoosterProfile", value)
                 "logConfig" -> c.putExtra("logConfig", value)
                 "envVars" -> c.envVars = value
                 "drives" -> c.drives = value

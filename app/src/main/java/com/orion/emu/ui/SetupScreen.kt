@@ -147,6 +147,10 @@ private object O {
     val lowMem = bcn("lowMem", "0")
     val astc12 = bcn("lowMemAstc12", "0")
 
+    val ramBoosterEnabled = Option("ramBoosterEnabled", fallback = "0")
+    val ramBoosterToast = Option("ramBoosterToastEnabled", fallback = "1")
+    val ramBoosterProfile = Option("ramBoosterProfile", fallback = "smart")
+
     val audio = Option("audioDriver", fallback = "pulseaudio")
     val soundFont = Option("midiSoundFont")
 
@@ -628,6 +632,18 @@ private fun SetupEditor.TextureSection() {
             icon = Icons.Shrink,
         )
         if (this@TextureSection[O.lowMem] != "0") Switch("Store flat colours smaller", O.astc12, icon = Icons.Block)
+    }
+    SettingsGroup("RAM Booster") {
+        Switch("Enable RAM Booster", O.ramBoosterEnabled, "Frees background RAM when memory gets tight", icon = Icons.Memory)
+        if (this@TextureSection[O.ramBoosterEnabled] == "1") {
+            Pick(
+                "Booster profile", O.ramBoosterProfile,
+                values("smart" to "Smart Auto", "low" to "Low", "medium" to "Medium", "high" to "High", "aggressive" to "Aggressive", "max" to "Max"),
+                notes = mapOf("smart" to "Recommended"),
+                icon = Icons.Gauge,
+            )
+            Switch("Show RAM Booster notifications", O.ramBoosterToast, "Show toast alerts while boosting", icon = Icons.Bell)
+        }
     }
 }
 

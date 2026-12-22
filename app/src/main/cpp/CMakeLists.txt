@@ -36,6 +36,7 @@ add_library(orion SHARED
         orion/xoutput_stream.c
         orion/arrays.c
         orion/perfboost.c
+        orion/rambooster.cpp
         orion/mali_counters.cpp
         orion/kgsl_busy.cpp
         orion/accel_probe.cpp
