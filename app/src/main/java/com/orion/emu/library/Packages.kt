@@ -38,7 +38,7 @@ class Packages(context: Context) {
         VKD3D("VKD3D", listOf(ContentType.CONTENT_TYPE_VKD3D), listOf(R.array.vkd3d_version_entries)),
         D7VK("D7VK", listOf(ContentType.CONTENT_TYPE_D7VK), emptyList()),
         FEXCORE("FEXCore", listOf(ContentType.CONTENT_TYPE_FEXCORE), listOf(R.array.fexcore_version_entries)),
-        BOX64("Box64", listOf(ContentType.CONTENT_TYPE_BOX64, ContentType.CONTENT_TYPE_WOWBOX64), listOf(R.array.box64_version_entries, R.array.wowbox64_version_entries)),
+        BOX64("Box64", listOf(ContentType.CONTENT_TYPE_BOX64, ContentType.CONTENT_TYPE_WOWBOX64, ContentType.CONTENT_TYPE_BOX64EC), listOf(R.array.box64_version_entries, R.array.wowbox64_version_entries)),
     }
 
     data class Listing(val installed: List<ContentProfile>, val bundled: List<String>, val offered: List<ContentProfile>)
@@ -137,6 +137,7 @@ class Packages(context: Context) {
             }
             ContentType.CONTENT_TYPE_BOX64 -> listOf("for x86_64 Wine")
             ContentType.CONTENT_TYPE_WOWBOX64 -> listOf("32-bit programs on arm64ec Wine")
+            ContentType.CONTENT_TYPE_BOX64EC -> listOf("64-bit programs on arm64ec Wine")
             ContentType.CONTENT_TYPE_D7VK -> listOf("DirectDraw and Direct3D 7")
             else -> emptyList()
         }

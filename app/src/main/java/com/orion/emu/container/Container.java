@@ -24,7 +24,7 @@ public class Container {
         BUTTON_A, BUTTON_B, BUTTON_X, BUTTON_Y, BUTTON_GRIP, BUTTON_TRIGGER,
         THUMBSTICK_UP, THUMBSTICK_DOWN, THUMBSTICK_LEFT, THUMBSTICK_RIGHT
     }
-    public static final String DEFAULT_ENV_VARS = "WRAPPER_MAX_IMAGE_COUNT=0 ZINK_DESCRIPTORS=lazy ZINK_DEBUG=compact MESA_SHADER_CACHE_DISABLE=false MESA_SHADER_CACHE_MAX_SIZE=512MB mesa_glthread=true WINEESYNC=1 TU_DEBUG=noconform,sysmem";
+    public static final String DEFAULT_ENV_VARS = "WRAPPER_MAX_IMAGE_COUNT=0 ZINK_DESCRIPTORS=lazy ZINK_DEBUG=compact MESA_SHADER_CACHE_DISABLE=false MESA_SHADER_CACHE_MAX_SIZE=512MB mesa_glthread=true TU_DEBUG=noconform,sysmem";
     public static final String DEFAULT_SCREEN_SIZE = "1280x720"; // "auto" takes the shape of the phone, see DeviceScreen
     public static final String DEFAULT_GRAPHICS_DRIVER = "wrapper";
     public static final String DEFAULT_AUDIO_DRIVER = "pulseaudio";   // ALSA (the Oboe plugin) kills the game process on some phones (Pipetto-crypto/winlator#124)
@@ -70,6 +70,7 @@ public class Container {
     private int primaryController = 1;
     private String controllerMapping = new String(new char[XrControllerMapping.values().length]);
     private String box64Version;
+    private String box64ecVersion = "";
     private String emulator;
     private String eglConfig = "";
     private String bcnConfig = "";
@@ -263,6 +264,10 @@ public class Container {
 
     public void setBox64Version(String version) { this.box64Version = version; }
 
+    public String getBox64ECVersion() { return box64ecVersion; }
+
+    public void setBox64ECVersion(String version) { this.box64ecVersion = version != null ? version : ""; }
+
     public void setEmulator(String emulator) {
         this.emulator = emulator;
     }
@@ -419,6 +424,7 @@ public class Container {
             data.put("inputType", inputType);
             data.put("startupSelection", startupSelection);
             data.put("box64Version", box64Version);
+            if (!box64ecVersion.isEmpty()) data.put("box64ecVersion", box64ecVersion);
             data.put("fexcorePreset", fexcorePreset);
             data.put("fexcoreVersion", fexcoreVersion);
             data.put("box64Preset", box64Preset);
@@ -506,6 +512,9 @@ public class Container {
                     break;
                 case "box64Version":
                     setBox64Version(data.getString(key));
+                    break;
+                case "box64ecVersion":
+                    setBox64ECVersion(data.getString(key));
                     break;
                 case "fexcoreVersion":
                     setFEXCoreVersion(data.getString(key));

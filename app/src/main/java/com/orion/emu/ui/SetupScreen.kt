@@ -104,6 +104,7 @@ private object O {
     val filter = Option("eglConfig", "textureFilter", "linear")
     val surface = Option("eglConfig", "surfaceFormat", "bgra8")
     val software = Option("eglConfig", "softwareDisplay", "0")
+    val syncMode = Option(com.orion.emu.core.WineSync.KEY, fallback = com.orion.emu.core.WineSync.DEFAULT)
 
     val wrapper = Option("dxwrapper")
     fun dx(part: String, fallback: String = "") = Option("dxwrapperConfig", part, fallback)
@@ -158,7 +159,9 @@ private object O {
     val fexVersion = Option("fexcoreVersion")
     val fexPreset = Option("fexcorePreset")
     val boxVersion = Option("box64Version")
+    val box64ecVersion = Option("box64ecVersion")
     val boxPreset = Option("box64Preset")
+    val forceSsbs = Option("forceSsbs", fallback = "1")
     val cores = Option("cpuList")
     val cores32 = Option("cpuListWoW64")
 
@@ -180,13 +183,13 @@ private object O {
     val touchScreen = Option("simTouchScreen", fallback = "0")
     val relative = Option("relativeMouse", fallback = "1")
     val joysticks = Option("dynamicJoysticks", fallback = "0")
+    val directController = Option("directController", fallback = "1")
+    val stickUpdateRate = Option("stickUpdateRate", fallback = "auto")
+    val controllerIdentity = Option("controllerIdentity", fallback = "generic")
+    val rumbleTarget = Option("rumbleTarget", fallback = "controller")
+    val rumbleIntensity = Option("rumbleIntensity", fallback = "100")
+    val rumbleMotors = Option("rumbleMotors", fallback = "both")
     val variables = Option("envVars")
-    private fun env(name: String, fallback: String) = Option("envVars", name, fallback)
-    /** Wine's ways of waiting, each a 0 or 1 in the game's variables; esync is on unless it is turned off. */
-    val esync = env("WINEESYNC", "1")
-    val winEntSync = env("WINENTSYNC", "0")
-    val wineUseNtSync = env("WINE_USE_NTSYNC", "0")
-    val protonUseNtSync = env("PROTON_USE_NTSYNC", "0")
 }
 
 private class Loaded(val setup: Setup, val choices: SetupChoices, val engine: GameEngine?)
@@ -346,6 +349,46 @@ private fun SetupEditor.GameSection(model: LibraryViewModel, engine: GameEngine?
         Switch("Relative mouse", O.relative, "For games that turn the camera with the mouse", icon = Icons.Mouse)
         Switch("Floating sticks", O.joysticks, "They appear under your thumb instead of staying put", icon = Icons.Stick)
     }
+    SettingsGroup("Game controller") {
+        Switch("Direct controller", O.directController, "Games read the controller directly (XInput and DirectInput alike); on by default", icon = Icons.Pad)
+        if (this@GameSection[O.directController] == "1") {
+            Pick(
+                "Stick updates", O.stickUpdateRate,
+                values("auto" to "Auto", "30" to "Up to 30 per second", "60" to "Up to 60 per second", "90" to "Up to 90 per second", "120" to "Up to 120 per second"),
+                detail = "Caps stick and trigger event frequency; buttons always send immediately",
+                icon = Icons.Speed,
+            )
+            Pick(
+                "Controller identity", O.controllerIdentity,
+                values("generic" to "Generic", "xbox360" to "Xbox 360", "xbox_one" to "Xbox One", "ps4" to "DualShock 4", "ps5" to "DualSense"),
+                detail = "Device name and USB ID shown to games",
+                icon = Icons.Badge,
+            )
+            Pick(
+                "Rumble target", O.rumbleTarget,
+                values("controller" to "Controller", "phone" to "Phone", "both" to "Both", "off" to "Off"),
+                detail = "Where the game's force feedback vibrates",
+                icon = Icons.Vibrate,
+            )
+            if (this@GameSection[O.rumbleTarget] != "off") {
+                Pick(
+                    "Rumble intensity", O.rumbleIntensity,
+                    listOf("25", "50", "75", "100").map { Choice(it, "$it%") },
+                    custom = Custom("Rumble intensity", "Percent from 0 to 100", "Another percentage…") { typed ->
+                        typed.trim().removeSuffix("%").trim().toIntOrNull()?.coerceIn(0, 100)?.toString()
+                            ?: null.also { model.message = "Write a percentage from 0 to 100" }
+                    },
+                    label = { "$it%" },
+                    icon = Icons.Levels,
+                )
+                Pick(
+                    "Rumble motors", O.rumbleMotors,
+                    values("both" to "Both (PC-accurate)", "strong" to "Strong motor only", "weak" to "Weak motor only", "combined" to "Combined"),
+                    icon = Icons.Sliders,
+                )
+            }
+        }
+    }
     if (setup.base != null && setup.values != setup.base) SettingsGroup(null) {
         SettingRow("Use the container's settings for everything", detail = "Forget all of this game's own values", onClick = {
             val game = setup.gameId?.let(model::game) ?: return@SettingRow
@@ -455,6 +498,30 @@ private fun SetupEditor.DisplaySection(model: LibraryViewModel) {
     SettingsGroup("Compatibility") {
         Pick("Colour order", O.surface, values("bgra8" to "Automatic", "rgba8" to "RGBA"), detail = "Automatic is right for every wrapper; try RGBA only if red and blue look swapped", icon = Icons.Drop)
         Switch("Software display", O.software, "Shared memory instead of DRI3; for a picture that stays black or broken", icon = Icons.Cpu)
+    }
+    SettingsGroup("Sync") {
+        val ntsyncNote = when {
+            com.orion.emu.core.WineSync.ntsyncAvailable() -> "Closest to Windows; this phone's kernel offers /dev/ntsync"
+            com.orion.emu.core.WineSync.ntsyncExists() -> "This phone's kernel has /dev/ntsync but does not let apps use it"
+            else -> "Needs /dev/ntsync, which this phone's kernel does not have"
+        }
+        Pick(
+            "Thread synchronisation", O.syncMode,
+            values(
+                com.orion.emu.core.WineSync.ESYNC to "Esync",
+                com.orion.emu.core.WineSync.NTSYNC to "NT sync",
+                com.orion.emu.core.WineSync.FSYNC to "Fsync",
+                com.orion.emu.core.WineSync.WINESERVER to "Wineserver",
+            ),
+            detail = "How Wine waits between threads; replaces the old sync variables",
+            notes = mapOf(
+                com.orion.emu.core.WineSync.ESYNC to "Eventfd synchronisation (recommended default)",
+                com.orion.emu.core.WineSync.NTSYNC to ntsyncNote,
+                com.orion.emu.core.WineSync.FSYNC to "Futex wait; Android usually blocks this in the kernel",
+                com.orion.emu.core.WineSync.WINESERVER to "Classic server sync; slowest, highest compatibility",
+            ),
+            icon = Icons.Sync,
+        )
     }
 }
 
@@ -666,16 +733,35 @@ private fun SetupEditor.SoundSection(model: LibraryViewModel, host: Host) {
 private fun SetupEditor.ProcessorSection() {
     val arm = setup.arm64ec
     if (arm) {
+        val box64ecActive = this@ProcessorSection[O.box64ecVersion].isNotEmpty()
+        val box32Active = this@ProcessorSection[O.emulator].equals("box64", ignoreCase = true)
         SettingsGroup("FEXCore, for 64-bit games") {
-            Pick("Version", O.fexVersion, choices.fexcore, mark = Mark.FEX)
+            Pick(
+                "Version", O.fexVersion, choices.fexcore,
+                detail = if (box64ecActive) "Replaced by Box64EC while selected below" else null,
+                mark = Mark.FEX,
+            )
             Pick("Preset", O.fexPreset, choices.fexcorePresets, notes = PRESET_NOTES, icon = Icons.Sliders)
+        }
+        SettingsGroup("Box64EC, for 64-bit games") {
+            Pick(
+                "Box64EC version", O.box64ecVersion, choices.box64ec,
+                detail = if (choices.box64ec.size <= 1) "No Box64EC installed. Add a Box64EC .wcp in Components." else "Uses Box64 ARM64EC instead of FEXCore when chosen",
+                mark = Mark.BOX64,
+            )
+            if (box64ecActive && !box32Active) {
+                Pick("Box64 preset", O.boxPreset, this@ProcessorSection.choices.box64Presets, icon = Icons.Sliders)
+            }
         }
         SettingsGroup("32-bit games") {
             Pick("Run with", O.emulator, values("fexcore" to "FEXCore", "box64" to "Box64"), icon = Icons.Cpu)
-            if (this@ProcessorSection[O.emulator].equals("box64", ignoreCase = true)) {
+            if (box32Active) {
                 Pick("Box64 version", O.boxVersion, this@ProcessorSection.choices.box64, mark = Mark.WOWBOX64)
                 Pick("Box64 preset", O.boxPreset, this@ProcessorSection.choices.box64Presets, icon = Icons.Sliders)
             }
+        }
+        SettingsGroup("ARM64EC tuning") {
+            Switch("Force SSBS (CPU speed fix)", O.forceSsbs, "Keeps the CPU's speculative-store fast path on for game threads (arm64ec only)", icon = Icons.Bolt)
         }
     } else SettingsGroup("Box64") {
         Pick("Version", O.boxVersion, choices.box64, mark = Mark.BOX64)
@@ -857,18 +943,6 @@ private fun SetupEditor.DriveSection() {
 @Composable
 private fun SetupEditor.VariableSection() {
     val own = Parts.read("envVars", this[O.variables])
-    val node = java.io.File("/dev/ntsync")
-    val ntsync = when {
-        node.canRead() && node.canWrite() -> "Wine's own NT synchronisation, which this phone's kernel offers"
-        node.exists() -> "This phone's kernel has /dev/ntsync but does not let apps use it"
-        else -> "Needs /dev/ntsync, which this phone's kernel does not have"
-    }
-    SettingsGroup("Waiting between threads") {
-        Switch("Esync", O.esync, "On by default; sets WINEESYNC", icon = Icons.Sync)
-        Switch("NT sync", O.winEntSync, "$ntsync; sets WINENTSYNC", icon = Icons.Sync)
-        Switch("NT sync for Wine", O.wineUseNtSync, "Sets WINE_USE_NTSYNC", icon = Icons.Sync)
-        Switch("NT sync for Proton", O.protonUseNtSync, "Sets PROTON_USE_NTSYNC", icon = Icons.Sync)
-    }
     if (setup.isGame) {
         val inherited = Parts.read("envVars", setup.containerVariables)
         if (inherited.isNotEmpty()) SettingsGroup("From the container") {
@@ -884,7 +958,7 @@ private fun SetupEditor.VariableSection() {
 }
 
 private val KNOWN_VARIABLES = listOf(
-    "DXVK_HUD", "DXVK_LOG_LEVEL", "VKD3D_CONFIG", "WINEDLLOVERRIDES", "WINEESYNC", "WINE_LARGE_ADDRESS_AWARE", "WINE_DO_NOT_CREATE_DXGI_DEVICE_MANAGER",
+    "DXVK_HUD", "DXVK_LOG_LEVEL", "VKD3D_CONFIG", "WINEDLLOVERRIDES", "WINE_LARGE_ADDRESS_AWARE", "WINE_DO_NOT_CREATE_DXGI_DEVICE_MANAGER",
     "WINE_NEW_MEDIASOURCE", "mesa_glthread", "MESA_SHADER_CACHE_DISABLE", "MESA_SHADER_CACHE_MAX_SIZE", "MESA_GL_VERSION_OVERRIDE", "MESA_EXTENSION_MAX_YEAR",
     "ZINK_DEBUG", "ZINK_DESCRIPTORS", "WRAPPER_MAX_IMAGE_COUNT", "PULSE_LATENCY_MSEC", "FEX_TSOENABLED", "FEX_MULTIBLOCK", "DXMALI_FPS",
 )

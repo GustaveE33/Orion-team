@@ -119,15 +119,35 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
 
         String wowbox64Version = container.getBox64Version();
         String fexcoreVersion = container.getFEXCoreVersion();
+        String box64ecVersion = container.getBox64ECVersion() != null ? container.getBox64ECVersion() : "";
 
         if (shortcut != null) {
             wowbox64Version = shortcut.getExtra("box64Version", shortcut.container.getBox64Version());
             fexcoreVersion = shortcut.getExtra("fexcoreVersion", shortcut.container.getFEXCoreVersion());
+            box64ecVersion = shortcut.getExtra("box64ecVersion", box64ecVersion);
         }
 
         Log.d("GuestProgramLauncherComponent", "box64Version in use: " + wowbox64Version);
         Log.d("GuestProgramLauncherComponent", "fexcoreVersion in use: " + fexcoreVersion);
+        Log.d("GuestProgramLauncherComponent", "box64ecVersion in use: " + box64ecVersion);
 
+        String prevBox64ec = container.getExtra("appliedBox64ecVersion", "");
+        ContentProfile box64ecProfile = box64ecVersion.isEmpty() ? null : addedBox64EC(box64ecVersion);
+        boolean box64ecChanged = !box64ecVersion.equals(prevBox64ec);
+        if (box64ecProfile == null) {
+            clearBox64ECUnixLibraries();
+        }
+        if (box64ecChanged && !prevBox64ec.isEmpty()) {
+            ContentProfile prevProfile = addedBox64EC(prevBox64ec);
+            if (prevProfile != null) contentsManager.removeAppliedContentFiles(prevProfile);
+            clearBox64ECUnixLibraries();
+            container.putExtra("fexcoreVersion", null);
+            container.putExtra("box64Version", null);
+            container.putExtra("appliedBox64ecVersion", null);
+            containerDataChanged = true;
+        }
+
+        boolean wowExtracted = false;
         if (!wowbox64Version.equals(container.getExtra("box64Version"))) {
             ContentProfile profile = contentsManager.getProfileByEntryName("wowbox64-" + wowbox64Version);
             if (profile != null)
@@ -136,10 +156,12 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
                 TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, environment.getContext(), "wowbox64/wowbox64-" + wowbox64Version + ".tzst", system32dir);
             container.putExtra("box64Version", wowbox64Version);
             containerDataChanged = true;
+            wowExtracted = true;
         }
 
         ContentProfile fex = addedFex(fexcoreVersion);
         String fexInPlace = fex != null ? fexcoreVersion : fexcoreVersion + BUNDLED_FEX_BUILD;
+        boolean fexExtracted = false;
         if (!fexInPlace.equals(container.getExtra("fexcoreVersion"))) {
             ContentProfile profile = fex;
             if (profile != null)
@@ -148,8 +170,15 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
                 TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, environment.getContext(), "fexcore/fexcore-" + fexcoreVersion + ".tzst", system32dir);
             container.putExtra("fexcoreVersion", fexInPlace);
             containerDataChanged = true;
+            fexExtracted = true;
         }
         placeFexUnixLibrary(fexcoreVersion);
+        if (box64ecProfile != null && (box64ecChanged || wowExtracted || fexExtracted)) {
+            contentsManager.applyContent(box64ecProfile);
+            placeBox64ECUnixLibrary(box64ecProfile);
+            container.putExtra("appliedBox64ecVersion", box64ecVersion);
+            containerDataChanged = true;
+        }
         if (containerDataChanged) container.saveData();
     }
 
@@ -163,12 +192,57 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         return contentsManager.find(ContentProfile.ContentType.CONTENT_TYPE_FEXCORE, version);
     }
 
+    private ContentProfile addedBox64EC(String version) {
+        if (version == null || version.isEmpty()) return null;
+        return contentsManager.find(ContentProfile.ContentType.CONTENT_TYPE_BOX64EC, version);
+    }
+
     private static final String[] FEX_UNIX_LIBRARIES = {"libarm64ecfex.so", "libwow64fex.so", "libarm64ecfe.so", "libwow64fe.so"};
 
     private boolean hasFexUnixLibrary() {
-        for (String name : FEX_UNIX_LIBRARIES)
-            if (new File(environment.getImageFs().getLibDir(), "wine/aarch64-unix/" + name).isFile()) return true;
+        File folder = new File(environment.getImageFs().getLibDir(), "wine/aarch64-unix");
+        File[] files = folder.listFiles();
+        if (files != null) {
+            for (File file : files)
+                if (file.isFile() && file.getName().endsWith(".so")) return true;
+        }
         return false;
+    }
+
+    private void clearBox64ECUnixLibraries() {
+        File folder = new File(environment.getImageFs().getLibDir(), "wine/aarch64-unix");
+        File[] files = folder.listFiles();
+        if (files == null) return;
+        for (File file : files) {
+            if (file.isFile() && file.getName().endsWith(".so") && !Arrays.asList(FEX_UNIX_LIBRARIES).contains(file.getName())) {
+                file.delete();
+            }
+        }
+    }
+
+    private void placeBox64ECUnixLibrary(ContentProfile profile) {
+        clearBox64ECUnixLibraries();
+        if (profile == null || profile.fileList == null) return;
+        File folder = new File(environment.getImageFs().getLibDir(), "wine/aarch64-unix");
+        for (ContentProfile.ContentFile file : profile.fileList) {
+            String name = new File(file.target).getName();
+            if (!name.endsWith(".so")) continue;
+            File source = new File(ContentsManager.getInstallDir(environment.getContext(), profile), file.source);
+            File target = new File(folder, name);
+            if (source.isFile() && (folder.isDirectory() || folder.mkdirs()) && FileUtils.copy(source, target)) FileUtils.chmod(target, 0755);
+        }
+    }
+
+    private String resolveBox64ECDllName(ContentProfile profile) {
+        if (profile == null || profile.fileList == null) return null;
+        for (ContentProfile.ContentFile file : profile.fileList) {
+            String lower = file.target.toLowerCase();
+            if (!lower.endsWith(".dll")) continue;
+            String name = new File(file.target).getName();
+            if (name.equalsIgnoreCase("wowbox64.dll") || name.equalsIgnoreCase("libwow64fex.dll")) continue;
+            return name;
+        }
+        return null;
     }
 
     /**
@@ -387,49 +461,51 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         if (!sdlLink.exists() && new File(imageFs.getLibDir(), "libSDL2-2.0.so").exists())
             FileUtils.symlink("libSDL2-2.0.so", sdlLink.getAbsolutePath());
 
-        // Fake evdev gamepads: libfakeinput exposes /dev/input/event* backed by files the app writes
-        File fakeinputDest = new File(imageFs.getLibDir(), "libfakeinput.so");
-        File fakeinputSrc = new File(environment.getContext().getApplicationInfo().nativeLibraryDir, "libfakeinput.so");
-        try {
-            if (fakeinputSrc.exists() && (!fakeinputDest.exists() || fakeinputDest.length() != fakeinputSrc.length() || fakeinputDest.lastModified() < fakeinputSrc.lastModified()))
-                FileUtils.copy(fakeinputSrc, fakeinputDest);
-        } catch (Exception e) {
-            Log.e("GuestLauncher", "Failed to copy libfakeinput.so: " + e.getMessage());
-        }
-        if (fakeinputDest.exists()) {
-            if (!ld_preload.isEmpty()) ld_preload += ":";
-            ld_preload += fakeinputDest.getAbsolutePath();
+        boolean directController = shortcut == null || !"0".equals(shortcut.getExtra("directController", "1"));
+        String blockNet = container.getExtra("blockNetwork", "0");
+        if (shortcut != null) blockNet = shortcut.getExtra("blockNetwork", blockNet);
+
+        // Fake evdev gamepads & per-game network block: libfakeinput exposes /dev/input/event* and/or hooks socket calls
+        if (directController || "1".equals(blockNet)) {
+            ld_preload = appendPreload(ld_preload, copyNativeLibToImageFs("libfakeinput.so", imageFs));
         }
 
         // the directory cache for shared storage (a FUSE file system): the same way, from the native library directory into the image (DIRSHIM_OFF=1 in the environment turns it off)
         if (!this.envVars.has("DIRSHIM_OFF")) {
-            File dirshimDest = new File(imageFs.getLibDir(), "libdirshim.so");
-            File dirshimSrc = new File(environment.getContext().getApplicationInfo().nativeLibraryDir, "libdirshim.so");
-            try {
-                if (dirshimSrc.exists() && (!dirshimDest.exists() || dirshimDest.length() != dirshimSrc.length() || dirshimDest.lastModified() < dirshimSrc.lastModified()))
-                    FileUtils.copy(dirshimSrc, dirshimDest);
-            } catch (Exception e) {
-                Log.e("GuestLauncher", "Failed to copy libdirshim.so: " + e.getMessage());
-            }
-            if (dirshimDest.exists()) {
-                if (!ld_preload.isEmpty()) ld_preload += ":";
-                ld_preload += dirshimDest.getAbsolutePath();
-            }
+            ld_preload = appendPreload(ld_preload, copyNativeLibToImageFs("libdirshim.so", imageFs));
         }
 
-        File devInputDir = new File(imageFs.getRootDir(), "dev/input");
-        devInputDir.mkdirs();
-        File event0 = new File(devInputDir, "event0");
-        if (!event0.exists()) {
-            try { event0.createNewFile(); } catch (Exception e) {}
+        if (directController) {
+            File devInputDir = new File(imageFs.getRootDir(), "dev/input");
+            devInputDir.mkdirs();
+            File event0 = new File(devInputDir, "event0");
+            if (!event0.exists()) {
+                try { event0.createNewFile(); } catch (Exception e) {}
+            }
+            envVars.put("FAKE_EVDEV_DIR", devInputDir.getAbsolutePath());
+            String controllerIdentity = shortcut != null ? shortcut.getExtra("controllerIdentity", "generic") : "generic";
+            envVars.put("FAKE_EVDEV_IDENTITY", controllerIdentity);
+            String rumbleTarget = shortcut != null ? shortcut.getExtra("rumbleTarget", "controller") : "controller";
+            String rumbleIntensity = shortcut != null ? shortcut.getExtra("rumbleIntensity", "100") : "100";
+            boolean vibrationOn = !"off".equals(rumbleTarget) && !"0".equals(rumbleIntensity);
+            envVars.put("FAKE_EVDEV_VIBRATION", vibrationOn ? "1" : "0");
+        } else {
+            envVars.put("FAKE_EVDEV_OFF", "1");
+            envVars.put("FAKE_EVDEV_VIBRATION", "0");
         }
-        envVars.put("FAKE_EVDEV_DIR", devInputDir.getAbsolutePath());
-        envVars.put("FAKE_EVDEV_VIBRATION", "1");
         // Per-shortcut: only this game's processes lose internet (hooks in libfakeinput); the phone is untouched
         // The shortcut setting wins; without one the container setting applies
-        String blockNet = container.getExtra("blockNetwork", "0");
-        if (shortcut != null) blockNet = shortcut.getExtra("blockNetwork", blockNet);
         if (blockNet.equals("1")) envVars.put("FAKE_BLOCK_NET", "1");
+
+        String forceSsbs = container.getExtra("forceSsbs", "1");
+        if (shortcut != null) forceSsbs = shortcut.getExtra("forceSsbs", forceSsbs);
+        if (wineInfo.isArm64EC() && "1".equals(forceSsbs)) {
+            String ssbsPath = copyNativeLibToImageFs("libforce_ssbs.so", imageFs);
+            if (ssbsPath != null) {
+                ld_preload = appendPreload(ld_preload, ssbsPath);
+                envVars.put("ORION_FORCE_SSBS", "1");
+            }
+        }
 
         // a debugging hook: an extra library from the environment (a measuring tool such as libfsprof.so)
         String preloadExtra = this.envVars.get("LD_PRELOAD_EXTRA");
@@ -478,6 +554,16 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
                     envVars.put("HODLL", "libwow64fex.dll");
                 else
                     envVars.put("HODLL", "wowbox64.dll");
+
+                String box64ecVersion = container.getBox64ECVersion() != null ? container.getBox64ECVersion() : "";
+                if (shortcut != null) box64ecVersion = shortcut.getExtra("box64ecVersion", box64ecVersion);
+                if (!box64ecVersion.isEmpty()) {
+                    String ecDll = resolveBox64ECDllName(addedBox64EC(box64ecVersion));
+                    if (ecDll != null && !ecDll.equalsIgnoreCase("libarm64ecfex.dll")) {
+                        envVars.put("HODLL64", ecDll);
+                        envVars.put("ARM64EC_HODLL", ecDll);
+                    }
+                }
             }
             else
                 command = imageFs.getBinDir() + "/box64 " + guestExecutable;
@@ -497,6 +583,23 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
             if (terminationCallback != null)
                 terminationCallback.call(status);
         });
+    }
+
+    private String copyNativeLibToImageFs(String fileName, ImageFs imageFs) {
+        File dest = new File(imageFs.getLibDir(), fileName);
+        File src = new File(environment.getContext().getApplicationInfo().nativeLibraryDir, fileName);
+        try {
+            if (src.exists() && (!dest.exists() || dest.length() != src.length() || dest.lastModified() < src.lastModified()))
+                FileUtils.copy(src, dest);
+        } catch (Exception e) {
+            Log.e("GuestLauncher", "Failed to copy " + fileName + ": " + e.getMessage());
+        }
+        return dest.exists() ? dest.getAbsolutePath() : null;
+    }
+
+    private static String appendPreload(String current, String path) {
+        if (path == null || path.isEmpty()) return current;
+        return current.isEmpty() ? path : current + ":" + path;
     }
 
     private void addBox64EnvVars(EnvVars envVars, boolean enableLogs) {

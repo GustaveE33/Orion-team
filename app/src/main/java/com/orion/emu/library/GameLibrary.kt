@@ -917,6 +917,12 @@ class GameLibrary(context: Context) {
         base["simTouchScreen"] = "0"
         base["relativeMouse"] = "1"
         base["dynamicJoysticks"] = if (prefs.getBoolean("dynamic_joysticks", false)) "1" else "0"
+        base["directController"] = "1"
+        base["stickUpdateRate"] = "auto"
+        base["controllerIdentity"] = "generic"
+        base["rumbleTarget"] = "controller"
+        base["rumbleIntensity"] = "100"
+        base["rumbleMotors"] = "both"
         base["tellResolution"] = "1"
         base["orionOverlay"] = overlayByDefault(container)
         val values = LinkedHashMap(base)
@@ -929,6 +935,10 @@ class GameLibrary(context: Context) {
         val config = shortcut.getExtra("dxwrapperConfig", container.dxWrapperConfig)
         values["dxwrapper"] = DXMLPolicy.wrapperOf(wrapper, config)
         values["dxwrapperConfig"] = wrapperConfig(wrapper, config, arm64ec)
+        val ownSync = shortcut.getExtra(com.orion.emu.core.WineSync.KEY, NOT_SET)
+        if (ownSync == NOT_SET) {
+            com.orion.emu.core.WineSync.inferFromEnvVars(shortcut.getExtra("envVars"))?.let { values[com.orion.emu.core.WineSync.KEY] = it }
+        }
         return Setup(container.id, game.id, game.name, values, base, arm64ec, container.envVars)
     }
 
@@ -950,6 +960,7 @@ class GameLibrary(context: Context) {
         "name" to c.name,
         "screenSize" to c.screenSize,
         "fullscreenStretched" to if (c.isFullscreenStretched) "1" else "0",
+        "syncMode" to com.orion.emu.core.WineSync.resolve(c.getExtra(com.orion.emu.core.WineSync.KEY, ""), null, c.envVars, null),
         "eglConfig" to DisplayConfig.parse(c.eglConfig).toString(),
         "dxwrapper" to DXMLPolicy.wrapperOf(c.dxWrapper, c.dxWrapperConfig),
         "dxwrapperConfig" to wrapperConfig(c.dxWrapper, c.dxWrapperConfig, arm64ec),
@@ -962,6 +973,7 @@ class GameLibrary(context: Context) {
         "fexcoreVersion" to (c.fexCoreVersion ?: DefaultVersion.FEXCORE),
         "fexcorePreset" to c.fexCorePreset,
         "box64Version" to (c.box64Version ?: if (arm64ec) DefaultVersion.WOWBOX64 else DefaultVersion.BOX64),
+        "box64ecVersion" to c.box64ECVersion.orEmpty(),
         "box64Preset" to c.box64Preset,
         "cpuList" to c.getCPUList(true),
         "cpuListWoW64" to c.getCPUListWoW64(true),
@@ -972,6 +984,7 @@ class GameLibrary(context: Context) {
         "ramBoosterEnabled" to c.getExtra("ramBoosterEnabled", "0"),
         "ramBoosterToastEnabled" to c.getExtra("ramBoosterToastEnabled", "1"),
         "ramBoosterProfile" to c.getExtra("ramBoosterProfile", "smart"),
+        "forceSsbs" to c.getExtra("forceSsbs", "1"),
         "logConfig" to c.getExtra("logConfig", ""),
         "envVars" to c.envVars,
         "drives" to c.drives,
@@ -992,6 +1005,10 @@ class GameLibrary(context: Context) {
         if (game != null) {
             val shortcut = shortcutOf(game, manager) ?: return
             changes.forEach { (field, value) -> shortcut.putExtra(field, value) }
+            if (changes.containsKey(com.orion.emu.core.WineSync.KEY)) {
+                val cleanedEnv = com.orion.emu.core.WineSync.stripSyncEnvVars(shortcut.getExtra("envVars"))
+                shortcut.putExtra("envVars", cleanedEnv.ifEmpty { null })
+            }
             shortcut.saveData()
             return
         }
@@ -1004,6 +1021,10 @@ class GameLibrary(context: Context) {
                 "name" -> if (value.isNotBlank()) c.name = value.trim()
                 "screenSize" -> c.screenSize = value
                 "fullscreenStretched" -> c.isFullscreenStretched = value == "1"
+                "syncMode" -> {
+                    c.putExtra(com.orion.emu.core.WineSync.KEY, com.orion.emu.core.WineSync.normalize(value))
+                    c.envVars = com.orion.emu.core.WineSync.stripSyncEnvVars(c.envVars)
+                }
                 "eglConfig" -> c.eglConfig = value
                 "dxwrapper" -> c.dxWrapper = value
                 "dxwrapperConfig" -> c.dxWrapperConfig = value
@@ -1016,6 +1037,7 @@ class GameLibrary(context: Context) {
                 "fexcoreVersion" -> c.fexCoreVersion = value
                 "fexcorePreset" -> c.fexCorePreset = value
                 "box64Version" -> c.box64Version = value
+                "box64ecVersion" -> c.box64ECVersion = value
                 "box64Preset" -> c.box64Preset = value
                 "cpuList" -> c.cpuList = value
                 "cpuListWoW64" -> c.cpuListWoW64 = value
@@ -1026,6 +1048,7 @@ class GameLibrary(context: Context) {
                 "ramBoosterEnabled" -> c.putExtra("ramBoosterEnabled", value)
                 "ramBoosterToastEnabled" -> c.putExtra("ramBoosterToastEnabled", value)
                 "ramBoosterProfile" -> c.putExtra("ramBoosterProfile", value)
+                "forceSsbs" -> c.putExtra("forceSsbs", value)
                 "logConfig" -> c.putExtra("logConfig", value)
                 "envVars" -> c.envVars = value
                 "drives" -> c.drives = value
@@ -1370,6 +1393,7 @@ class GameLibrary(context: Context) {
             .put("box64Version", if (wine.isArm64EC) DefaultVersion.WOWBOX64 else DefaultVersion.BOX64)
             .put("box64Preset", prefs.getString("box64_preset", Box64Preset.COMPATIBILITY))
             .put("drives", Container.DEFAULT_DRIVES)
+            .put("extraData", JSONObject().put(com.orion.emu.core.WineSync.KEY, com.orion.emu.core.WineSync.DEFAULT).put("forceSsbs", "1"))
     }
 
     fun renameContainer(id: Int, name: String) {
@@ -1446,10 +1470,12 @@ class GameLibrary(context: Context) {
         val COMBINED = setOf("eglConfig", "graphicsDriverConfig", "bcnConfig", "wincomponents", "logConfig")
         val CONTAINER_ONLY = setOf("name", "cpuListWoW64", "drives", "desktopTheme", "mouseWarp", "wineVersion")
         val OVERRIDES = listOf(
-            "screenSize", "dxwrapper", "dxwrapperConfig", "graphicsDriverConfig", "controlsProfile", "execArgs", "tellResolution",
+            "screenSize", "syncMode", "dxwrapper", "dxwrapperConfig", "graphicsDriverConfig", "controlsProfile", "execArgs", "tellResolution",
             "fullscreenStretched", "eglConfig", "graphicsDriver", "bcnConfig", "audioDriver", "midiSoundFont", "emulator", "fexcoreVersion",
-            "fexcorePreset", "box64Version", "box64Preset", "cpuList", "lc_all", "startupSelection", "wincomponents", "blockNetwork", "logConfig",
-            "envVars", "simTouchScreen", "relativeMouse", "dynamicJoysticks", "orionOverlay",
+            "fexcorePreset", "box64Version", "box64ecVersion", "box64Preset", "forceSsbs", "cpuList", "lc_all", "startupSelection", "wincomponents", "blockNetwork", "logConfig",
+            "envVars", "simTouchScreen", "relativeMouse", "dynamicJoysticks",
+            "directController", "stickUpdateRate", "controllerIdentity", "rumbleTarget", "rumbleIntensity", "rumbleMotors",
+            "orionOverlay",
         )
     }
 }

@@ -43,7 +43,7 @@ fun markOf(type: ContentType): Mark? = when (type) {
     ContentType.CONTENT_TYPE_PROTON -> Mark.PROTON
     ContentType.CONTENT_TYPE_DXVK, ContentType.CONTENT_TYPE_D7VK -> Mark.DXVK
     ContentType.CONTENT_TYPE_VKD3D -> Mark.VKD3D
-    ContentType.CONTENT_TYPE_BOX64 -> Mark.BOX64
+    ContentType.CONTENT_TYPE_BOX64, ContentType.CONTENT_TYPE_BOX64EC -> Mark.BOX64
     ContentType.CONTENT_TYPE_WOWBOX64 -> Mark.WOWBOX64
     ContentType.CONTENT_TYPE_FEXCORE -> Mark.FEX
     ContentType.CONTENT_TYPE_DXML -> null

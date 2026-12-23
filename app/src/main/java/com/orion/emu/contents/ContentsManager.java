@@ -37,6 +37,13 @@ public class ContentsManager {
             "${syswow64}/d3d12core.dll", "${syswow64}/d3d12.dll"};
     public static final String[] BOX64_TRUST_FILES = {"${bindir}/box64"};
     public static final String[] WOWBOX64_TRUST_FILES = {"${system32}/wowbox64.dll"};
+    public static final String[] BOX64EC_TRUST_FILES = {
+            "${system32}/libbox64ec.dll", "${system32}/box64ec.dll", "${system32}/box64.dll",
+            "${system32}/libarm64ecbox64.dll", "${system32}/libarm64ecfex.dll", "${system32}/libwow64fex.dll",
+            "${system32}/wowbox64.dll",
+            "${libdir}/wine/aarch64-unix/libbox64ec.so", "${libdir}/wine/aarch64-unix/libarm64ecbox64.so",
+            "${libdir}/wine/aarch64-unix/libarm64ecfex.so", "${libdir}/wine/aarch64-unix/libwow64fex.so"
+    };
     public static final String[] FEXCORE_TRUST_FILES = {"${system32}/libwow64fex.dll", "${system32}/libarm64ecfex.dll", "${libdir}/wine/aarch64-unix/libwow64fex.so", "${libdir}/wine/aarch64-unix/libarm64ecfex.so"};
     private Map<String, String> dirTemplateMap;
     private Map<ContentProfile.ContentType, List<String>> trustedFilesMap;
@@ -427,6 +434,7 @@ public class ContentsManager {
                     case CONTENT_TYPE_VKD3D -> VKD3D_TRUST_FILES;
                     case CONTENT_TYPE_BOX64 -> BOX64_TRUST_FILES;
                     case CONTENT_TYPE_WOWBOX64 -> WOWBOX64_TRUST_FILES;
+                    case CONTENT_TYPE_BOX64EC -> BOX64EC_TRUST_FILES;
                     case CONTENT_TYPE_FEXCORE -> FEXCORE_TRUST_FILES;
                     case CONTENT_TYPE_D7VK -> D7VK_TRUST_FILES;
                     default -> new String[0];
@@ -488,7 +496,7 @@ public class ContentsManager {
                 targetFile.delete();
                 FileUtils.copy(sourceFile, targetFile);
 
-                if (profile.type == ContentProfile.ContentType.CONTENT_TYPE_BOX64) {
+                if (profile.type == ContentProfile.ContentType.CONTENT_TYPE_BOX64 || targetFile.getName().endsWith(".so")) {
                     FileUtils.chmod(targetFile, 0771);
                 }
             }
@@ -496,5 +504,15 @@ public class ContentsManager {
             // TODO: do nothing?
         }
         return true;
+    }
+
+    /** Removes files previously copied into imagefs by [applyContent] for a non-Wine package. */
+    public void removeAppliedContentFiles(ContentProfile profile) {
+        if (profile == null || profile.fileList == null) return;
+        if (profile.type == ContentProfile.ContentType.CONTENT_TYPE_WINE || profile.type == ContentProfile.ContentType.CONTENT_TYPE_PROTON) return;
+        for (ContentProfile.ContentFile contentFile : profile.fileList) {
+            File targetFile = new File(getPathFromTemplate(contentFile.target));
+            if (targetFile.exists()) targetFile.delete();
+        }
     }
 }

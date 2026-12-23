@@ -38,8 +38,33 @@
 std::unordered_map<int, const char *> controller_map;
 static bool initialized = false;
 static const char *hook_dir = nullptr;
+static bool hook_evdev = true;
 static bool vibration_enabled = true;
 static bool block_net = false;
+
+struct ControllerIdentity {
+	uint16_t vendor;
+	uint16_t product;
+	uint16_t version;
+	const char *name;
+	bool append_slot;
+};
+
+static ControllerIdentity controller_identity = {0x1234, 0x5678, 0x0110, "Generic HID Gamepad", true};
+
+static void init_identity(const char *id) {
+	if (!id || !*id || !strcmp(id, "generic")) {
+		controller_identity = {0x1234, 0x5678, 0x0110, "Generic HID Gamepad", true};
+	} else if (!strcmp(id, "xbox360")) {
+		controller_identity = {0x045e, 0x028e, 0x0114, "Microsoft X-Box 360 pad", false};
+	} else if (!strcmp(id, "xbox_one")) {
+		controller_identity = {0x045e, 0x02ea, 0x0301, "Microsoft X-Box One pad", false};
+	} else if (!strcmp(id, "ps4")) {
+		controller_identity = {0x054c, 0x09cc, 0x0100, "Sony Interactive Entertainment Wireless Controller", false};
+	} else if (!strcmp(id, "ps5")) {
+		controller_identity = {0x054c, 0x0ce6, 0x0100, "Sony Interactive Entertainment DualSense Wireless Controller", false};
+	}
+}
 volatile sig_atomic_t stop_flag = 0;
 
 static int (*my_open)(const char *, int, ...) = nullptr;
@@ -121,10 +146,13 @@ static void library_init() {
 	if (!hook_dir)
 		hook_dir = getenv("FAKE_EVDEV_DIR") ? getenv("FAKE_EVDEV_DIR") : "/data/data/com.termux/files/home/fake-input";
 
+	const char *evdev_off = getenv("FAKE_EVDEV_OFF");
+	hook_evdev = !(evdev_off && atoi(evdev_off));
+	init_identity(getenv("FAKE_EVDEV_IDENTITY"));
 	vibration_enabled = getenv("FAKE_EVDEV_VIBRATION") && atoi(getenv("FAKE_EVDEV_VIBRATION"));
 	block_net = getenv("FAKE_BLOCK_NET") && atoi(getenv("FAKE_BLOCK_NET"));
 	Logger::init();
-	Logger::log("loaded pid %d dir %s\n", (int) getpid(), hook_dir);
+	Logger::log("loaded pid %d dir %s evdev=%d\n", (int) getpid(), hook_dir, hook_evdev ? 1 : 0);
 }
   
 __attribute__((visibility("hidden"))) 
@@ -168,7 +196,7 @@ EXPORT int open(const char *pathname, int flags, ...) {
 	if (!my_open)
     	*(void **)&my_open = dlsym(RTLD_NEXT, "open");
 
-	if (pathname) {
+	if (hook_evdev && pathname) {
 		if (strstr(pathname, "/input") && !(Logger::log_path && !strcmp(pathname, Logger::log_path))) Logger::log("open %s\n", pathname);
 		if (strstr(pathname, "/dev/input/event")) {
 		    pathname = from_real_to_fake_path(pathname);
@@ -213,7 +241,7 @@ EXPORT int openat(int dirfd, const char *pathname, int flags, ...) {
     if (!my_openat)
     	*(void **)&my_openat = dlsym(RTLD_NEXT, "openat");
     
-    if (pathname) {
+    if (hook_evdev && pathname) {
         if (strstr(pathname, "/input") && !(Logger::log_path && !strcmp(pathname, Logger::log_path))) Logger::log("openat %s\n", pathname);
         if (strstr(pathname, "/dev/input/event")) {
             pathname = from_real_to_fake_path(pathname);
@@ -244,7 +272,7 @@ EXPORT int stat(const char *pathname, struct stat *statbuf) {
      const char *event = nullptr;
      int event_number = -1;
 
-	if (pathname) {
+	if (hook_evdev && pathname) {
 		if (strstr(pathname, "/dev/input/event")) {
 		    pathname = from_real_to_fake_path(pathname);
 		    event = get_event(pathname);
@@ -282,7 +310,7 @@ EXPORT int scandir(const char *dirp, struct dirent ***namelist, int(*filter)(con
 	if (!my_scandir)
 		*(void **)&my_scandir = dlsym(RTLD_NEXT, "scandir");
 	
-	if (dirp) {
+	if (hook_evdev && dirp) {
 	    if (!strcmp(dirp, "/dev/input")) {
 	        dirp = hook_dir;
 	    }
@@ -295,7 +323,7 @@ EXPORT int inotify_add_watch(int fd, const char *pathname, uint32_t mask) {
 	if (!my_inotify_add_watch)
 		*(void **)&my_inotify_add_watch = dlsym(RTLD_NEXT, "inotify_add_watch");
 
-    if (pathname) {
+    if (hook_evdev && pathname) {
         if (strstr(pathname, "/dev/input/event")) {
             pathname = from_real_to_fake_path(pathname);
         }
@@ -336,19 +364,25 @@ EXPORT int ioctl(int fd, int op, ...) {
         struct input_id id;
         memset(&id, 0, sizeof(id));
         id.bustype = 0x03;
-        id.vendor = 0x1234 + event_number;
-        id.product = 0x5678 + event_number;
-        id.version = 0x0110;
+        if (controller_identity.append_slot) {
+            id.vendor = controller_identity.vendor + event_number;
+            id.product = controller_identity.product + event_number;
+        } else {
+            id.vendor = controller_identity.vendor;
+            id.product = controller_identity.product;
+        }
+        id.version = controller_identity.version;
         memcpy(argp, (void *)&id, sizeof(id));
         return 0;
     }
     else if (type == 0x45 && number == 0x6) {
     	Logger::log("Hooking ioctl EVIOCGNAME for event %s\n", event);
-    	char *name;
-    	
-    	asprintf(&name, "Generic HID Gamepad %d", event_number);
-    	
-    	strcpy((char *)argp, name);
+    	unsigned int max_len = _IOC_SIZE((unsigned int)op);
+    	if (max_len == 0) max_len = 256;
+    	if (controller_identity.append_slot)
+    	    snprintf((char *)argp, max_len, "%s %d", controller_identity.name, event_number);
+    	else
+    	    snprintf((char *)argp, max_len, "%s", controller_identity.name);
     	return 0;
     }
     else if (type == 0x45 && number == 0x9) {
@@ -474,9 +508,12 @@ EXPORT int ioctl(int fd, int op, ...) {
     }
     else if (type == 0x6A && number == 0x13) {
     	Logger::log("Hooking ioctl JSIOCGNAME(len) for event %s\n", event);
-    	char *name;
-        asprintf(&name, "Generic HID Gamepad %d", event_number);
-    	strcpy((char *)argp, name);
+    	unsigned int max_len = _IOC_SIZE((unsigned int)op);
+    	if (max_len == 0) max_len = 256;
+    	if (controller_identity.append_slot)
+    	    snprintf((char *)argp, max_len, "%s %d", controller_identity.name, event_number);
+    	else
+    	    snprintf((char *)argp, max_len, "%s", controller_identity.name);
     	return 0;
     }
     else {

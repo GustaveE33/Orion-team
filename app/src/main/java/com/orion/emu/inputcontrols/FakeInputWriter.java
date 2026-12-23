@@ -227,6 +227,15 @@ public class FakeInputWriter {
         return Math.round(Math.max(-1f, Math.min(1f, v)) * 127f) * 258;
     }
 
+    public boolean hasDiscreteChange(GamepadState state) {
+        for (int i = 0; i < BUTTON_MAP.length; i++) {
+            if (prevButtonStates[i] != state.isPressed((byte) i)) return true;
+        }
+        int hatX = state.dpad[3] ? -1 : (state.dpad[1] ? 1 : 0);
+        int hatY = state.dpad[0] ? -1 : (state.dpad[2] ? 1 : 0);
+        return hatX != prevHatX || hatY != prevHatY;
+    }
+
     public void writeGamepadState(GamepadState state) {
         if (!isOpen && !open())
             return;

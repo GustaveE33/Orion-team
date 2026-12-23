@@ -386,7 +386,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
                 if (eventFile.exists()) eventFile.delete();
             }
         }
-        winHandler.setFakeInputPath(devInputDir.getAbsolutePath());
 
         String screenSize = Container.DEFAULT_SCREEN_SIZE;
         containerManager = new ContainerManager(this);
@@ -446,6 +445,15 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
 
         if (shortcutPath != null && !shortcutPath.isEmpty()) {
             shortcut = new Shortcut(container, new File(shortcutPath));
+        }
+        boolean directController = shortcut == null || !"0".equals(shortcut.getExtra("directController", "1"));
+        winHandler.setDirectControllerEnabled(directController);
+        winHandler.setStickUpdateRate(shortcut != null ? shortcut.getExtra("stickUpdateRate", "auto") : "auto");
+        winHandler.setRumbleTarget(shortcut != null ? shortcut.getExtra("rumbleTarget", "controller") : "controller");
+        winHandler.setRumbleIntensity(shortcut != null ? shortcut.getExtra("rumbleIntensity", "100") : "100");
+        winHandler.setRumbleMotors(shortcut != null ? shortcut.getExtra("rumbleMotors", "both") : "both");
+        if (directController) {
+            winHandler.setFakeInputPath(devInputDir.getAbsolutePath());
         }
         trackedGameProgram = StorageVolumes.resolveShortcutProgram(this, container, shortcut);
         trackedStorageRoot = StorageVolumes.removableRootFor(this, trackedGameProgram);
@@ -1823,9 +1831,13 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
             if (SteamPlay.appOf(shortcut) != null) new SteamPlay(this).configure(envVars, shortcut, steamArguments);
             guestProgramLauncherComponent.setDisplayConfig(this.displayConfig);
 
-            if (!envVars.has("WINEESYNC")) {
-                envVars.put("WINEESYNC", "1");
-            }
+            String syncMode = com.orion.emu.core.WineSync.resolve(
+                    container.getExtra(com.orion.emu.core.WineSync.KEY, ""),
+                    shortcut != null ? shortcut.getExtra(com.orion.emu.core.WineSync.KEY, "") : "",
+                    container.getEnvVars(),
+                    shortcut != null ? shortcut.getExtra("envVars", "") : ""
+            );
+            com.orion.emu.core.WineSync.apply(envVars, syncMode);
 
             ArrayList<String> bindingPaths = new ArrayList<>();
             for (String[] drive : container.drivesIterator()) {

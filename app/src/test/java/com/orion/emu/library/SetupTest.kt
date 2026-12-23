@@ -108,4 +108,37 @@ class SetupTest {
         val (manualOff, _) = dx.with(vkd3d, "None")
         assertEquals("None", manualOff[vkd3d])
     }
+
+    @Test
+    fun newSyncProcessorAndControllerOptionsStoreAndResetCleanly() {
+        val sync = Option("syncMode", fallback = "esync")
+        val ssbs = Option("forceSsbs", fallback = "1")
+        val box64ec = Option("box64ecVersion")
+        val direct = Option("directController", fallback = "1")
+
+        val base = container + mapOf(
+            "syncMode" to "esync",
+            "forceSsbs" to "1",
+            "box64ecVersion" to "",
+            "directController" to "1",
+        )
+        val g = Setup(1, "g", "Game", base + ("envVars" to ""), base + ("envVars" to ""), true, "A=1 B=2")
+
+        val (gSync, storedSync) = g.with(sync, "ntsync")
+        assertTrue(gSync.overridden(sync))
+        assertEquals("ntsync", storedSync["syncMode"])
+        assertNull(gSync.reset(sync).second["syncMode"])
+
+        val (gSsbs, storedSsbs) = g.with(ssbs, "0")
+        assertEquals("0", storedSsbs["forceSsbs"])
+        assertNull(gSsbs.reset(ssbs).second["forceSsbs"])
+
+        val (gEc, storedEc) = g.with(box64ec, "box64ec-1.0-1")
+        assertEquals("box64ec-1.0-1", storedEc["box64ecVersion"])
+        assertNull(gEc.reset(box64ec).second["box64ecVersion"])
+
+        val (gCtrl, storedCtrl) = g.with(direct, "0")
+        assertEquals("0", storedCtrl["directController"])
+        assertNull(gCtrl.reset(direct).second["directController"])
+    }
 }
