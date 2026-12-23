@@ -255,14 +255,24 @@ class EGLRenderer {
 
         // frame generation: switched and set from the UI (any thread), counted on the render thread
         std::atomic_bool fgEnabled{false};
+        std::atomic<int> fgEngine{0};                 // 0 = Orion FG, 1 = LSFG Native, 2 = WFG, 3 = Win-FG Native
         std::atomic<int> fgMode{0};                     // 0 automatic (up to the multiplier, never past the display), 1 fixed multiplier, 2 target frame rate
         std::atomic<int> fgMultiplier{4};               // the fixed multiplier, or the most the automatic one may use (2..4)
         std::atomic<int> fgTarget{0};                   // frames a second the target mode aims at
         std::atomic_bool fgQuality{false};
+        std::atomic<float> fgFlowScale{0.6f};
+        std::atomic_bool fgWfgFast{false};
+        std::atomic<int> fgWinFgModel{4};
+        std::atomic<int> fgWinFgPreset{1};
         std::atomic_bool fgPaused{false};     // the in-game menu is up: no generated frames now, the GPU is left to the menu
         std::atomic_bool fgForce{false};      // the player's choice: the cost guard does not lower or switch off the ratio
         std::atomic_int fgCost{0};            // the cost tier the player chose: 0 automatic, 1 full, 2 balanced, 3 fast (fgpace tier = this - 1)
         int fgCostSeen = 0;
+        std::mutex fgCacheLock;
+        std::string fgLsfgCachePath;
+        void setLsfgCachePath(const std::string &path);
+        std::string lsfgCachePath();
+        FrameGen::EngineConfig currentFrameGenConfig(int tier, bool tierFixed);
         std::atomic<int> fgState{0};                    // 0 off, 1 on but not generating now, 2 generating, 4 paused for now (too heavy for this GPU), 3 not available on this phone
         std::atomic<float> fgStatMultiplier{0}, fgStatGameFps{0}, fgStatShownFps{0}, fgStatMs{0}, fgStatTier{0};
         // the cost guard: the most frames per game frame the GPU finishes in time (0: no limit), found from the measured cost of a generated frame

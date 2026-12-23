@@ -278,6 +278,7 @@ public class XServerView extends SurfaceView implements SurfaceHolder.Callback, 
 
     /** Frame generation. mode: 0 automatic, 1 fixed multiplier, 2 target frame rate; multiplier 2..4 (the most the automatic mode may use); target in frames a second. */
     public native void nativeSetFrameGenPaused(boolean paused);
+    public native void nativeSetFrameGenEngine(int engine, float flowScale, boolean wfgFast, int winfgModel, int winfgPreset, String lsfgCachePath);
     public native void nativeSetFrameGen(boolean enabled, int mode, int multiplier, int target, boolean quality, int cost, boolean force);
     /** {state (0 off, 1 on but not generating, 2 generating, 3 not available), frames shown per game frame, the game's frame rate, the frame rate shown, GPU ms per generated frame}. */
     public native float[] nativeFrameGenStats();
