@@ -113,6 +113,7 @@ import com.orion.emu.xenvironment.components.GuestProgramLauncherComponent;
 import com.orion.emu.xenvironment.components.MicrophoneComponent;
 import com.orion.emu.xenvironment.components.PulseAudioComponent;
 import com.orion.emu.library.DirectAudioSupport;
+import com.orion.emu.xenvironment.components.RamBoosterComponent;
 import com.orion.emu.xenvironment.components.SysVSharedMemoryComponent;
 import com.orion.emu.xenvironment.components.XServerComponent;
 import com.orion.emu.xserver.Pointer;
@@ -138,6 +139,8 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Iterator;
 import java.util.List;
+import com.orion.emu.core.LosslessManager;
+import com.orion.emu.ingame.FrameGenSettings;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
@@ -386,7 +389,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
                 if (eventFile.exists()) eventFile.delete();
             }
         }
-        winHandler.setFakeInputPath(devInputDir.getAbsolutePath());
 
         String screenSize = Container.DEFAULT_SCREEN_SIZE;
         containerManager = new ContainerManager(this);
@@ -446,6 +448,15 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
 
         if (shortcutPath != null && !shortcutPath.isEmpty()) {
             shortcut = new Shortcut(container, new File(shortcutPath));
+        }
+        boolean directController = shortcut == null || !"0".equals(shortcut.getExtra("directController", "1"));
+        winHandler.setDirectControllerEnabled(directController);
+        winHandler.setStickUpdateRate(shortcut != null ? shortcut.getExtra("stickUpdateRate", "auto") : "auto");
+        winHandler.setRumbleTarget(shortcut != null ? shortcut.getExtra("rumbleTarget", "controller") : "controller");
+        winHandler.setRumbleIntensity(shortcut != null ? shortcut.getExtra("rumbleIntensity", "100") : "100");
+        winHandler.setRumbleMotors(shortcut != null ? shortcut.getExtra("rumbleMotors", "both") : "both");
+        if (directController) {
+            winHandler.setFakeInputPath(devInputDir.getAbsolutePath());
         }
         trackedGameProgram = StorageVolumes.resolveShortcutProgram(this, container, shortcut);
         trackedStorageRoot = StorageVolumes.removableRootFor(this, trackedGameProgram);
@@ -1405,7 +1416,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
     private int colorStrength = ColorPresets.DEFAULT_STRENGTH;
     private int fpsLimit = 0;
     private int fpsLimitChoice = 60;
-    private com.orion.emu.ingame.FrameGenSettings frameGen = new com.orion.emu.ingame.FrameGenSettings(false, 0, 4, 60, false);
+    private FrameGenSettings frameGen = new FrameGenSettings();
+    private volatile boolean lsfgResolveRunning = false;
 
     /** Takes the colour and frame rate the game was left with, and shows them. */
     private void restoreLook() {
@@ -1415,12 +1427,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
                 colorPreset = color[0];
                 try { colorStrength = Integer.parseInt(color[1]); } catch (NumberFormatException ignored) {}
             }
-            try {
-                String[] fg = shortcut.getExtra("orionFg").split(":");
-                if (fg.length >= 5) {
-                    frameGen = new com.orion.emu.ingame.FrameGenSettings(fg[0].equals("1"), Integer.parseInt(fg[1]), Integer.parseInt(fg[2]), Integer.parseInt(fg[3]), fg[4].equals("1"), fg.length > 5 ? Integer.parseInt(fg[5]) : 0, fg.length > 6 && fg[6].equals("1"));
-                }
-            } catch (NumberFormatException ignored) {}
+            FrameGenSettings parsed = FrameGenSettings.parse(shortcut.getExtra("orionFg"));
+            if (parsed != null) frameGen = parsed;
             try {
                 String[] frames = shortcut.getExtra("orionFps").split(":");
                 if (frames.length == 2) {
@@ -1434,11 +1442,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
         }
         showColor();
         xServer.setFpsLimit(fpsLimit);
-        if (BuildConfig.DEBUG && getIntent().hasExtra("orion_fg")) {   // for testing from adb: "enabled:mode:multiplier:target:quality[:cost[:force]]"
-            String[] fg = getIntent().getStringExtra("orion_fg").split(":");
-            try {
-                frameGen = new com.orion.emu.ingame.FrameGenSettings(fg[0].equals("1"), Integer.parseInt(fg[1]), Integer.parseInt(fg[2]), Integer.parseInt(fg[3]), fg[4].equals("1"), fg.length > 5 ? Integer.parseInt(fg[5]) : 0, fg.length > 6 && fg[6].equals("1"));
-            } catch (RuntimeException ignored) {}
+        if (BuildConfig.DEBUG && getIntent().hasExtra("orion_fg")) {
+            FrameGenSettings parsed = FrameGenSettings.parse(getIntent().getStringExtra("orion_fg"));
+            if (parsed != null) frameGen = parsed;
         }
         if (BuildConfig.DEBUG && getIntent().hasExtra("orion_fps")) {   // for testing from adb: the frame rate limit
             fpsLimit = getIntent().getIntExtra("orion_fps", 0);
@@ -1451,7 +1457,52 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
 
     private void showFrameGen() {
         if (frameGen.getEnabled()) askForFastestMode();
-        xServerView.nativeSetFrameGen(frameGen.getEnabled(), frameGen.getMode(), frameGen.getMultiplier(), frameGen.getTarget(), frameGen.getQuality(), frameGen.getCost(), frameGen.getForce());
+        if (xServerView == null) return;
+        String cachePath = "";
+        if (frameGen.getEngine() == FrameGenSettings.ENGINE_LSFG) {
+            File cache = LosslessManager.cacheFile(this);
+            if (cache.isFile() && cache.length() > 0L) {
+                cachePath = cache.getAbsolutePath();
+            } else if (frameGen.getEnabled() && !lsfgResolveRunning) {
+                lsfgResolveRunning = true;
+                new Thread(() -> {
+                    String built = "";
+                    try {
+                        built = LosslessManager.resolveReadyCachePath(this);
+                    } finally {
+                        final String resolved = built;
+                        runOnUiThread(() -> {
+                            lsfgResolveRunning = false;
+                            if (!isFinishing() && !isDestroyed() && !resolved.isEmpty()
+                                    && frameGen.getEnabled()
+                                    && frameGen.getEngine() == FrameGenSettings.ENGINE_LSFG) {
+                                pushFrameGen(resolved);
+                            }
+                        });
+                    }
+                }, "lsfg-cache").start();
+            }
+        }
+        pushFrameGen(cachePath);
+    }
+
+    private void pushFrameGen(String lsfgCachePath) {
+        if (xServerView == null) return;
+        xServerView.nativeSetFrameGenEngine(
+                frameGen.getEngine(),
+                frameGen.getFlowScale(),
+                frameGen.getWfgFast(),
+                frameGen.getWinfgModel(),
+                frameGen.getWinfgPreset(),
+                lsfgCachePath != null ? lsfgCachePath : "");
+        xServerView.nativeSetFrameGen(
+                frameGen.getEnabled(),
+                frameGen.getMode(),
+                frameGen.getMultiplier(),
+                frameGen.getTarget(),
+                frameGen.getQuality(),
+                frameGen.getCost(),
+                frameGen.getForce());
     }
 
     private void showColor() {
@@ -1463,7 +1514,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
         shortcut.putExtra("orionColor", colorPreset + ":" + colorStrength);
         shortcut.putExtra("orionFps", fpsLimit + ":" + fpsLimitChoice);
         shortcut.putExtra("orionPower", String.valueOf(powerPreset));
-        shortcut.putExtra("orionFg", (frameGen.getEnabled() ? "1" : "0") + ":" + frameGen.getMode() + ":" + frameGen.getMultiplier() + ":" + frameGen.getTarget() + ":" + (frameGen.getQuality() ? "1" : "0") + ":" + frameGen.getCost() + ":" + (frameGen.getForce() ? "1" : "0"));
+        shortcut.putExtra("orionFg", frameGen.serialize());
         shortcut.saveData();
     }
 
@@ -1831,9 +1882,13 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
             if (SteamPlay.appOf(shortcut) != null) new SteamPlay(this).configure(envVars, shortcut, steamArguments);
             guestProgramLauncherComponent.setDisplayConfig(this.displayConfig);
 
-            if (!envVars.has("WINEESYNC")) {
-                envVars.put("WINEESYNC", "1");
-            }
+            String syncMode = com.orion.emu.core.WineSync.resolve(
+                    container.getExtra(com.orion.emu.core.WineSync.KEY, ""),
+                    shortcut != null ? shortcut.getExtra(com.orion.emu.core.WineSync.KEY, "") : "",
+                    container.getEnvVars(),
+                    shortcut != null ? shortcut.getExtra("envVars", "") : ""
+            );
+            com.orion.emu.core.WineSync.apply(envVars, syncMode);
 
             ArrayList<String> bindingPaths = new ArrayList<>();
             for (String[] drive : container.drivesIterator()) {
@@ -1922,6 +1977,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
 
         // Add the launcher to our environment
         environment.addComponent(guestProgramLauncherComponent);
+        environment.addComponent(new RamBoosterComponent(container, shortcut));
 
         // Start all environment components (XServer, Audio, etc.)
         environment.startEnvironmentComponents();
@@ -2172,7 +2228,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
             if (!com.orion.emu.core.Packs.exists(this, pack)) continue;
             if (firstTimeBoot || com.orion.emu.library.AppliedPacks.outdated(this, rootDir, pack)) {
                 Log.d("XServerDisplayActivity", (firstTimeBoot ? "First time container boot" : "Newer pack") + ", unpacking " + pack);
-                TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, pack, rootDir);
+                TarCompressorUtils.extractAndFix(TarCompressorUtils.Type.ZSTD, this, pack, rootDir);
                 com.orion.emu.library.AppliedPacks.mark(this, rootDir, pack);
             }
         }

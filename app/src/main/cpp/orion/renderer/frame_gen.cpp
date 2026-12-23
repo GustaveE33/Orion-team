@@ -10,12 +10,14 @@
 #include <vector>
 
 #include "fg_pacing.hpp"
+#include "lsfg/lsfg_engine.h"
+#include "lsfg/lsfg_vkd.h"
+#include "wfg/wfg_engine.h"
+#include "winfg/winfg_engine.h"
 
 #define FG_LOG(...) __android_log_print(ANDROID_LOG_INFO, "FrameGen", __VA_ARGS__)
 
 namespace {
-
-constexpr VkFormat kFormat = VK_FORMAT_A2B10G10R10_UNORM_PACK32;
 
 bool hasEglExtension(EGLDisplay display, const char *name) {
     const char *list = eglQueryString(display, EGL_EXTENSIONS);
@@ -24,16 +26,57 @@ bool hasEglExtension(EGLDisplay display, const char *name) {
 
 }  // namespace
 
+FrameGen::FrameGen() = default;
+
 FrameGen::~FrameGen() {
     destroy();
 }
 
 const char *FrameGen::backendName() const {
+    if (activeEngine != 0) return "native";
     switch (device.backend) {
         case zerofg::Backend::kCompat: return "compat";
         case zerofg::Backend::kQcom: return "qcom";
         default: return "modern";
     }
+}
+
+VkFormat FrameGen::currentVkFormat() const {
+    return activeEngine == 0 ? VK_FORMAT_A2B10G10R10_UNORM_PACK32 : VK_FORMAT_R8G8B8A8_UNORM;
+}
+
+uint32_t FrameGen::currentAhbFormat() const {
+    return activeEngine == 0 ? AHARDWAREBUFFER_FORMAT_R10G10B10A2_UNORM : AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
+}
+
+bool FrameGen::canRetry(const EngineConfig &config) const {
+    if (vulkanBroken) return false;
+    if (!broken) return true;
+    if (config.engine != activeEngine) return true;
+    if (config.engine == 1 && config.lsfgCachePath != activeLsfgCachePath) return true;
+    return false;
+}
+
+void FrameGen::clearEngineFailure() {
+    if (!vulkanBroken) {
+        broken = false;
+        reason.clear();
+    }
+}
+
+void FrameGen::resetEngines() {
+    if (device.device != VK_NULL_HANDLE) vkDeviceWaitIdle(device.device);
+    engine.reset();
+    lsfgEngine.reset();
+    wfgEngine.reset();
+    winfgEngine.reset();
+}
+
+void FrameGen::cut() {
+    havePair = false;
+    cutPending = true;
+    if (activeEngine == 1 && lsfgEngine) lsfgEngine->reset();
+    else if (activeEngine == 3 && winfgEngine) winfgEngine->reset();
 }
 
 void FrameGen::fail(const char *why) {
@@ -46,7 +89,7 @@ bool FrameGen::openVulkan() {
     orion::FgDevice::Options options;
     options.external = true;
     std::string why;
-    if (!device.open(options, why)) { fail(why.c_str()); return false; }
+    if (!device.open(options, why)) { vulkanBroken = true; fail(why.c_str()); return false; }
     FG_LOG("device %s: Vulkan %u.%u, subgroup %u, sync2 %s, high priority %s, GPU fences %s", device.name, VK_VERSION_MAJOR(device.apiVersion), VK_VERSION_MINOR(device.apiVersion),
            device.capabilities.subgroup_size, device.sync2 ? "yes" : "no", device.highPriority ? "yes" : "no", device.syncFiles ? "yes" : "no");
 
@@ -58,7 +101,7 @@ bool FrameGen::openVulkan() {
     VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
     poolInfo.queueFamilyIndex = device.family;
-    if (vkCreateCommandPool(device.device, &poolInfo, nullptr, &pool) != VK_SUCCESS) { fail("no command pool"); return false; }
+    if (vkCreateCommandPool(device.device, &poolInfo, nullptr, &pool) != VK_SUCCESS) { vulkanBroken = true; fail("no command pool"); return false; }
 
     VkQueryPoolCreateInfo queryInfo{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
     queryInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
@@ -69,11 +112,14 @@ bool FrameGen::openVulkan() {
     allocInfo.commandPool = pool;
     allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     allocInfo.commandBufferCount = 1;
-    for (Output &o : outputs) {
-        if (vkAllocateCommandBuffers(device.device, &allocInfo, &o.cmd) != VK_SUCCESS) { fail("no command buffer"); return false; }
+    for (int k = 0; k < kOutputs; k++) {
+        Output &o = outputs[k];
+        if (vkAllocateCommandBuffers(device.device, &allocInfo, &o.cmd) != VK_SUCCESS) { vulkanBroken = true; fail("no command buffer"); return false; }
         VkFenceCreateInfo fenceInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
         fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-        if (vkCreateFence(device.device, &fenceInfo, nullptr, &o.fence) != VK_SUCCESS) { fail("no fence"); return false; }
+        if (vkCreateFence(device.device, &fenceInfo, nullptr, &o.fence) != VK_SUCCESS) { vulkanBroken = true; fail("no fence"); return false; }
+        VkSemaphoreCreateInfo chainInfo{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+        if (vkCreateSemaphore(device.device, &chainInfo, nullptr, &chainDone[k]) != VK_SUCCESS) { vulkanBroken = true; fail("no chain semaphore"); return false; }
         if (gpuSync) {
             VkExportSemaphoreCreateInfo exportInfo{VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO};
             exportInfo.handleTypes = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
@@ -88,10 +134,7 @@ bool FrameGen::openVulkan() {
     }
     FG_LOG("GPU-side hand-offs between GL and Vulkan: %s", gpuSync ? "on" : "off (the CPU waits)");
     openCache();
-    // a GPU known to be slow starts at a cheaper tier (the Quality engine has none)
-    if (!quality && !tierChosen && wantTier < fgpace::startTier(device.name))
-        wantTier = fgpace::startTier(device.name);
-    return createEngine();
+    return true;
 }
 
 // The pipeline cache: Mali and Adreno compile the engine's ~15 compute shaders when a pipeline is made (hundreds of milliseconds in all, a visible
@@ -191,12 +234,71 @@ bool FrameGen::createEngine() {
     return true;
 }
 
+bool FrameGen::createExtEngine(const EngineConfig &cfg) {
+    if (cfg.engine == 1) {
+        if (!device.lsfgCaps.supported()) {
+            fail(device.lsfgCaps.reason);
+            return false;
+        }
+        if (cfg.lsfgCachePath.empty()) {
+            fail("Download Lossless Scaling in Steam, or import Lossless.dll in Orion settings");
+            return false;
+        }
+        if (!lsfgVkdInit(device.vk)) {
+            fail("LSFG Vulkan functions are not available on this driver");
+            return false;
+        }
+        lsfgEngine = std::make_unique<lsfg::Engine>();
+        if (!lsfgEngine->init(device.device, device.physical, cfg.lsfgCachePath, device.lsfgCaps.features.spirvTarget)) {
+            lsfgEngine.reset();
+            fail("Download Lossless Scaling in Steam, or import Lossless.dll in Orion settings");
+            return false;
+        }
+        FG_LOG("engine: LSFG Native ready");
+        return true;
+    }
+    if (cfg.engine == 2) {
+        wfgEngine = std::make_unique<wfg::Engine>();
+        if (!wfgEngine->init(device.vk, device.physical, device.device)) {
+            wfgEngine.reset();
+            fail("WFG could not start on this GPU");
+            return false;
+        }
+        FG_LOG("engine: WFG ready");
+        return true;
+    }
+    if (cfg.engine == 3) {
+        winfgEngine = std::make_unique<winfg::Engine>();
+        if (!winfgEngine->init(device.vk, device.physical, device.device, device.family, device.queue)) {
+            winfgEngine.reset();
+            fail("Win-FG Native could not start on this GPU");
+            return false;
+        }
+        FG_LOG("engine: Win-FG Native ready");
+        return true;
+    }
+    fail("Unknown frame generation engine");
+    return false;
+}
+
+void FrameGen::configureExtEngine(const EngineConfig &cfg, int w, int h) {
+    if (activeEngine == 1 && lsfgEngine) {
+        lsfgEngine->configure((uint32_t) std::clamp(cfg.multiplier, 2, 4), 0, cfg.flowScale, cfg.refreshHz);
+        if (w > 0 && h > 0) lsfgEngine->setGuestExtent((uint32_t) w, (uint32_t) h);
+    } else if (activeEngine == 2 && wfgEngine) {
+        wfgEngine->configure(cfg.wfgFast ? wfg::kMinSideFast : wfg::kMinSideBalance, 0, cfg.refreshHz);
+    } else if (activeEngine == 3 && winfgEngine) {
+        winfgEngine->configure((uint32_t) std::clamp(cfg.multiplier, 2, 4), cfg.winfgModel, cfg.winfgPreset, cfg.flowScale);
+    }
+}
+
 bool FrameGen::createShared(Shared &shared, bool output) {
+    const VkFormat kFormat = currentVkFormat();
     AHardwareBuffer_Desc desc{};
     desc.width = (uint32_t) width;
     desc.height = (uint32_t) height;
     desc.layers = 1;
-    desc.format = AHARDWAREBUFFER_FORMAT_R10G10B10A2_UNORM;
+    desc.format = currentAhbFormat();
     // GL draws the real frames (framebuffer) and only shows the generated ones; Vulkan reads the first and, where the driver lets it, writes the second as storage
     bool storage = false;
     if (output) {
@@ -218,6 +320,8 @@ bool FrameGen::createShared(Shared &shared, bool output) {
     if (format.format != kFormat) { FG_LOG("the buffer's Vulkan format is %d, not the expected one", (int) format.format); return false; }
 
     shared.usage = VK_IMAGE_USAGE_SAMPLED_BIT;
+    if (!output && activeEngine != 0)
+        shared.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     if (output) {
         shared.usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
         if (storage) {
@@ -307,6 +411,8 @@ void FrameGen::destroyShared(Shared &shared) {
 
 void FrameGen::destroySized() {
     if (device.device != VK_NULL_HANDLE) vkDeviceWaitIdle(device.device);
+    if (lsfgEngine) lsfgEngine->forgetTargets();
+    if (wfgEngine) wfgEngine->forgetTargets();
     for (Shared &slot : slots) destroyShared(slot);
     for (Output &o : outputs) {
         destroyShared(o.shared);
@@ -343,46 +449,111 @@ bool FrameGen::resize(int w, int h) {
         if (!createShared(o.shared, true)) return false;
         directOutput = directOutput && (o.shared.usage & VK_IMAGE_USAGE_STORAGE_BIT);
     }
-    zerofg::Status status = engine->Resize((uint32_t) w, (uint32_t) h, kFormat, kFormat);
-    if (status != zerofg::Status::kSuccess) { FG_LOG("engine resize %dx%d failed: %d", w, h, (int) status); return false; }
-    FG_LOG("generating at %dx%d, output written %s", w, h, directOutput ? "in place" : "then copied");
+    const VkFormat kFormat = currentVkFormat();
+    if (activeEngine == 0) {
+        zerofg::Status status = engine->Resize((uint32_t) w, (uint32_t) h, kFormat, kFormat);
+        if (status != zerofg::Status::kSuccess) { FG_LOG("engine resize %dx%d failed: %d", w, h, (int) status); return false; }
+    } else if (activeEngine == 1) {
+        if (!directOutput) { fail("This GPU cannot write LSFG storage images to shared buffers"); return false; }
+        if (!lsfgEngine || !lsfgEngine->prepare((uint32_t) w, (uint32_t) h, kFormat)) { fail("LSFG could not prepare for this size"); return false; }
+    } else if (activeEngine == 2) {
+        if (!wfgEngine || !wfgEngine->prepare((uint32_t) w, (uint32_t) h, kFormat)) { fail("WFG could not prepare for this size"); return false; }
+    } else if (activeEngine == 3) {
+        if (!directOutput) { fail("This GPU cannot write Win-FG storage images to shared buffers"); return false; }
+        if (!winfgEngine || !winfgEngine->prepare((uint32_t) w, (uint32_t) h, kFormat)) { fail("Win-FG could not prepare for this size"); return false; }
+    }
+    FG_LOG("generating at %dx%d (engine %d), output written %s", w, h, activeEngine, directOutput ? "in place" : "then copied");
     return true;
 }
 
 bool FrameGen::prepare(EGLDisplay eglDisplay, int w, int h, bool wantQuality, int tier, bool tierFixed) {
-    if (broken) return false;
+    EngineConfig cfg;
+    cfg.engine = 0;
+    cfg.quality = wantQuality;
+    cfg.tier = tier;
+    cfg.tierFixed = tierFixed;
+    return prepare(eglDisplay, w, h, cfg);
+}
+
+bool FrameGen::prepare(EGLDisplay eglDisplay, int w, int h, const EngineConfig &cfg) {
+    if (vulkanBroken) return false;
+    if (broken) {
+        if (!canRetry(cfg)) return false;
+        clearEngineFailure();
+    }
     display = eglDisplay;
-    quality = wantQuality;
-    wantTier = tier;
-    tierChosen = tierFixed;
+    quality = cfg.quality;
+    wantTier = cfg.tier;
+    tierChosen = cfg.tierFixed;
     if (!vulkanReady) {
         vulkanReady = true;
         if (!openVulkan()) return false;
     }
-    if (quality != engineQuality || (engineTier != wantTier && vulkanReady && engine)) {
-        // the other engine: a new one, and its working resources are made again by the resize below
-        vkDeviceWaitIdle(device.device);
-        engine.reset();
-        if (!createEngine()) return false;
-        FG_LOG("engine changed to %s, tier %d", engineName(), engineTier);
-        if (width > 0 && width == w && height == h) {
-            // the shared frames do not depend on the engine: only its own working images are made again, and the pair in flight is dropped
+
+    const bool switchingEngine = cfg.engine != activeEngine;
+    const bool zeroFgChanged = cfg.engine == 0 && engine && (quality != engineQuality || engineTier != wantTier);
+    const bool lsfgChanged = cfg.engine == 1 && lsfgEngine && cfg.lsfgCachePath != activeLsfgCachePath;
+    const bool noEngine = !engine && !lsfgEngine && !wfgEngine && !winfgEngine;
+
+    if (switchingEngine || zeroFgChanged || lsfgChanged || noEngine) {
+        const bool old8 = activeEngine > 0;
+        const bool new8 = cfg.engine > 0;
+        if (switchingEngine && old8 != new8) {
+            destroySized();
+        }
+        resetEngines();
+        activeEngine = cfg.engine;
+        activeLsfgCachePath = cfg.lsfgCachePath;
+        extSourceSeq = 0;
+
+        if (activeEngine == 0) {
+            if (!quality && !tierChosen && wantTier < fgpace::startTier(device.name))
+                wantTier = fgpace::startTier(device.name);
+            if (!createEngine()) return false;
+        } else if (!createExtEngine(cfg)) {
+            return false;
+        }
+        configureExtEngine(cfg, w, h);
+
+        if (w > 0 && w == width && h == height && slots[0].image != VK_NULL_HANDLE) {
             resetPairs();
-            if (engine->Resize((uint32_t) w, (uint32_t) h, kFormat, kFormat) != zerofg::Status::kSuccess) {
+            const VkFormat kFormat = currentVkFormat();
+            bool ok = false;
+            if (activeEngine == 0) {
+                ok = engine->Resize((uint32_t) w, (uint32_t) h, kFormat, kFormat) == zerofg::Status::kSuccess;
+            } else if (activeEngine == 1) {
+                ok = directOutput && lsfgEngine->prepare((uint32_t) w, (uint32_t) h, kFormat);
+            } else if (activeEngine == 2) {
+                ok = wfgEngine->prepare((uint32_t) w, (uint32_t) h, kFormat);
+            } else if (activeEngine == 3) {
+                ok = directOutput && winfgEngine->prepare((uint32_t) w, (uint32_t) h, kFormat);
+            }
+            if (!ok) {
                 destroySized();
-                fail("the engine could not be resized");
+                fail("the engine could not prepare at this size");
                 return false;
             }
         } else {
             width = height = 0;
         }
+    } else {
+        configureExtEngine(cfg, w, h);
+        if (w > 0 && w == width && h == height && slots[0].image != VK_NULL_HANDLE) {
+            const VkFormat kFormat = currentVkFormat();
+            if (activeEngine == 1 && lsfgEngine && !lsfgEngine->prepare((uint32_t) w, (uint32_t) h, kFormat)) {
+                destroySized(); fail("LSFG could not rebuild at this size"); return false;
+            }
+            if (activeEngine == 3 && winfgEngine && !winfgEngine->prepare((uint32_t) w, (uint32_t) h, kFormat)) {
+                destroySized(); fail("Win-FG could not rebuild at this size"); return false;
+            }
+        }
     }
-    // the engine makes the pipelines of the other phases (x3, x4) when they are first used: the cache is written once they have been
-    if (++prepared == 240) saveCache();
-    if (w != width || h != height) {
+
+    if (activeEngine == 0 && ++prepared == 240) saveCache();
+    if (w != width || h != height || slots[0].image == VK_NULL_HANDLE) {
         if (!resize(w, h)) {
             destroySized();
-            fail("the shared frames could not be made at this size");
+            if (!broken) fail("the shared frames could not be made at this size");
             return false;
         }
     }
@@ -476,7 +647,7 @@ bool FrameGen::recordPhase(int k, float phase, VkSemaphore wait) {
         z.image = shared.image;
         z.view = shared.view;
         z.layout = layout;
-        z.format = kFormat;
+        z.format = VK_FORMAT_A2B10G10R10_UNORM_PACK32;
         z.width = (uint32_t) width;
         z.height = (uint32_t) height;
         z.usage = shared.usage;
@@ -525,12 +696,9 @@ bool FrameGen::recordPhase(int k, float phase, VkSemaphore wait) {
     return true;
 }
 
-bool FrameGen::generate(const float *phases, int count) {
-    if (broken || !havePair) return false;
-    count = std::min(count, (int) kOutputs);
-    VkSemaphore wait = VK_NULL_HANDLE;
+void FrameGen::waitGlFence(VkSemaphore &outWait) {
+    outWait = VK_NULL_HANDLE;
     if (gpuSync) {
-        // Vulkan waits on the GPU for what GL drew: the scene of the newest real frame, and every read of the outputs it is about to write
         int fd = nativeFence();
         if (fd >= 0) {
             VkImportSemaphoreFdInfoKHR import{VK_STRUCTURE_TYPE_IMPORT_SEMAPHORE_FD_INFO_KHR};
@@ -538,14 +706,231 @@ bool FrameGen::generate(const float *phases, int count) {
             import.flags = VK_SEMAPHORE_IMPORT_TEMPORARY_BIT;
             import.handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
             import.fd = fd;
-            if (device.importSemaphoreFd(device.device, &import) == VK_SUCCESS) wait = glDone;
-            else { close(fd); glFinish(); }
+            if (device.importSemaphoreFd(device.device, &import) == VK_SUCCESS) {
+                outWait = glDone;
+            } else {
+                close(fd);
+                glFinish();
+            }
         } else {
             glFinish();
         }
     } else {
         glFinish();
     }
+}
+
+bool FrameGen::recordExtPrime(VkSemaphore wait) {
+    Output &o = outputs[0];
+    if (o.syncFd >= 0) { close(o.syncFd); o.syncFd = -1; }
+    if (vkWaitForFences(device.device, 1, &o.fence, VK_TRUE, 200ull * 1000 * 1000) != VK_SUCCESS) {
+        fail("the GPU did not finish priming a frame");
+        return false;
+    }
+    if (o.timed && timestamps != VK_NULL_HANDLE) {
+        uint64_t stamps[2] = {};
+        if (vkGetQueryPoolResults(device.device, timestamps, 0, 2, sizeof stamps, stamps, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS)
+            o.ms = (float) ((double) (stamps[1] - stamps[0]) * device.timestampPeriod / 1e6);
+    }
+    vkResetFences(device.device, 1, &o.fence);
+    vkResetCommandBuffer(o.cmd, 0);
+    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    vkBeginCommandBuffer(o.cmd, &begin);
+
+    auto transfer = [&](VkImage image, VkImageLayout from, VkImageLayout to, uint32_t srcFamily, uint32_t dstFamily) {
+        VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        b.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+        b.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+        b.oldLayout = from;
+        b.newLayout = to;
+        b.srcQueueFamilyIndex = srcFamily;
+        b.dstQueueFamilyIndex = dstFamily;
+        b.image = image;
+        b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdPipelineBarrier(o.cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
+    };
+
+    Shared &latest = slots[newest];
+    transfer(latest.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL, device.foreignFamily, device.family);
+    if (activeEngine == 1 && lsfgEngine) lsfgEngine->process(o.cmd, latest.image, (uint32_t) width, (uint32_t) height, 0);
+    else if (activeEngine == 2 && wfgEngine) wfgEngine->process(o.cmd, latest.image, (uint32_t) width, (uint32_t) height, 0);
+    else if (activeEngine == 3 && winfgEngine) winfgEngine->process(o.cmd, latest.image, (uint32_t) width, (uint32_t) height, 0);
+    transfer(latest.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL, device.family, device.foreignFamily);
+    vkEndCommandBuffer(o.cmd);
+
+    const VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    submit.waitSemaphoreCount = wait != VK_NULL_HANDLE ? 1 : 0;
+    submit.pWaitSemaphores = &wait;
+    submit.pWaitDstStageMask = &waitStage;
+    submit.commandBufferCount = 1;
+    submit.pCommandBuffers = &o.cmd;
+    submit.signalSemaphoreCount = gpuSync ? 1 : 0;
+    submit.pSignalSemaphores = &o.done;
+    if (vkQueueSubmit(device.queue, 1, &submit, o.fence) != VK_SUCCESS) { fail("the GPU refused the work"); return false; }
+
+    o.submitted = false;
+    o.timed = false;
+    if (lastDoneFd >= 0) { close(lastDoneFd); lastDoneFd = -1; }
+    if (gpuSync) {
+        VkSemaphoreGetFdInfoKHR info{VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR};
+        info.semaphore = o.done;
+        info.handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
+        int fd = -1;
+        if (device.getSemaphoreFd(device.device, &info, &fd) == VK_SUCCESS) lastDoneFd = fd;
+        else vkWaitForFences(device.device, 1, &o.fence, VK_TRUE, 200ull * 1000 * 1000);
+    } else {
+        vkWaitForFences(device.device, 1, &o.fence, VK_TRUE, 200ull * 1000 * 1000);
+    }
+    return true;
+}
+
+bool FrameGen::prime() {
+    if (broken || activeEngine == 0 || !haveNewest) return true;
+    VkSemaphore wait = VK_NULL_HANDLE;
+    waitGlFence(wait);
+    if (activeEngine == 1 && lsfgEngine) lsfgEngine->plan(0, ++extSourceSeq);
+    else if (activeEngine == 2 && wfgEngine) wfgEngine->plan(0, ++extSourceSeq);
+    return recordExtPrime(wait);
+}
+
+bool FrameGen::generateExt(int wantedCount, float presentedFps, int &outCount) {
+    outCount = 0;
+    if (broken || !havePair || activeEngine == 0) return false;
+    VkSemaphore wait = VK_NULL_HANDLE;
+    waitGlFence(wait);
+
+    wantedCount = std::clamp(wantedCount, 0, 3);
+    uint32_t actualU = 0;
+    if (activeEngine == 1 && lsfgEngine) {
+        lsfgEngine->setPresentedRate(presentedFps);
+        actualU = lsfgEngine->plan((uint32_t) wantedCount, ++extSourceSeq);
+    } else if (activeEngine == 2 && wfgEngine) {
+        actualU = wfgEngine->plan((uint32_t) wantedCount, ++extSourceSeq);
+    } else if (activeEngine == 3 && winfgEngine) {
+        actualU = winfgEngine->plan((uint32_t) wantedCount);
+    }
+    const int count = std::min((int) actualU, wantedCount);
+    if (count <= 0) {
+        lastMs = 0;
+        return recordExtPrime(wait);
+    }
+
+    auto transfer = [&](VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkImageLayout to, uint32_t srcFamily, uint32_t dstFamily) {
+        VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        b.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+        b.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+        b.oldLayout = from;
+        b.newLayout = to;
+        b.srcQueueFamilyIndex = srcFamily;
+        b.dstQueueFamilyIndex = dstFamily;
+        b.image = image;
+        b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
+    };
+
+    Shared &latest = slots[newest];
+    for (int k = 0; k < count; k++) {
+        Output &o = outputs[k];
+        if (o.syncFd >= 0) { close(o.syncFd); o.syncFd = -1; }
+        if (vkWaitForFences(device.device, 1, &o.fence, VK_TRUE, 200ull * 1000 * 1000) != VK_SUCCESS) {
+            fail("the GPU did not finish a generated frame");
+            return false;
+        }
+        if (o.timed && timestamps != VK_NULL_HANDLE) {
+            uint64_t stamps[2] = {};
+            if (vkGetQueryPoolResults(device.device, timestamps, (uint32_t) k * 2, 2, sizeof stamps, stamps, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS)
+                o.ms = (float) ((double) (stamps[1] - stamps[0]) * device.timestampPeriod / 1e6);
+        }
+        vkResetFences(device.device, 1, &o.fence);
+        vkResetCommandBuffer(o.cmd, 0);
+        VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        vkBeginCommandBuffer(o.cmd, &begin);
+        if (timestamps != VK_NULL_HANDLE) {
+            vkCmdResetQueryPool(o.cmd, timestamps, (uint32_t) k * 2, 2);
+            vkCmdWriteTimestamp(o.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, timestamps, (uint32_t) k * 2);
+            o.timed = true;
+        }
+
+        if (k == 0) {
+            transfer(o.cmd, latest.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL, device.foreignFamily, device.family);
+            if (activeEngine == 1 && lsfgEngine) lsfgEngine->process(o.cmd, latest.image, (uint32_t) width, (uint32_t) height, (uint32_t) count);
+            else if (activeEngine == 2 && wfgEngine) wfgEngine->process(o.cmd, latest.image, (uint32_t) width, (uint32_t) height, (uint32_t) count);
+            else if (activeEngine == 3 && winfgEngine) winfgEngine->process(o.cmd, latest.image, (uint32_t) width, (uint32_t) height, (uint32_t) count);
+        } else {
+            VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+            mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+            mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT;
+            vkCmdPipelineBarrier(o.cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                 0, 1, &mb, 0, nullptr, 0, nullptr);
+        }
+
+        transfer(o.cmd, o.shared.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, device.foreignFamily, device.family);
+        if (activeEngine == 1 && lsfgEngine) {
+            lsfgEngine->generateInto(o.cmd, (uint32_t) k, (uint32_t) k, o.shared.image, o.shared.view, (uint32_t) width, (uint32_t) height);
+        } else if (activeEngine == 2 && wfgEngine) {
+            wfgEngine->generateInto(o.cmd, (uint32_t) k, (uint32_t) k, o.shared.image, o.shared.view, (uint32_t) width, (uint32_t) height);
+        } else if (activeEngine == 3 && winfgEngine) {
+            winfgEngine->generateInto(o.cmd, (uint32_t) k, (uint32_t) count, o.shared.image, o.shared.view, (uint32_t) width, (uint32_t) height);
+        }
+        transfer(o.cmd, o.shared.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL, device.family, device.foreignFamily);
+        if (k + 1 == count) {
+            transfer(o.cmd, latest.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL, device.family, device.foreignFamily);
+        }
+        if (timestamps != VK_NULL_HANDLE) vkCmdWriteTimestamp(o.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestamps, (uint32_t) k * 2 + 1);
+        vkEndCommandBuffer(o.cmd);
+
+        VkSemaphore waitSem = k == 0 ? wait : chainDone[k - 1];
+        VkPipelineStageFlags waitStage = k == 0 ? VK_PIPELINE_STAGE_ALL_COMMANDS_BIT
+                                                : (VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT);
+        VkSemaphore sigSems[2] = {};
+        uint32_t sigCount = 0;
+        if (gpuSync) sigSems[sigCount++] = o.done;
+        if (k + 1 < count) sigSems[sigCount++] = chainDone[k];
+
+        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        submit.waitSemaphoreCount = waitSem != VK_NULL_HANDLE ? 1 : 0;
+        submit.pWaitSemaphores = &waitSem;
+        submit.pWaitDstStageMask = &waitStage;
+        submit.commandBufferCount = 1;
+        submit.pCommandBuffers = &o.cmd;
+        submit.signalSemaphoreCount = sigCount;
+        submit.pSignalSemaphores = sigSems;
+        if (vkQueueSubmit(device.queue, 1, &submit, o.fence) != VK_SUCCESS) {
+            fail("the GPU refused the work");
+            return false;
+        }
+        o.submitted = true;
+        o.cpuWait = !gpuSync;
+        if (gpuSync) {
+            VkSemaphoreGetFdInfoKHR info{VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR};
+            info.semaphore = o.done;
+            info.handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
+            int fd = -1;
+            if (device.getSemaphoreFd(device.device, &info, &fd) == VK_SUCCESS) o.syncFd = fd;
+            else o.cpuWait = true;
+        }
+    }
+
+    if (lastDoneFd >= 0) close(lastDoneFd);
+    lastDoneFd = outputs[count - 1].syncFd >= 0 ? dup(outputs[count - 1].syncFd) : -1;
+    outCount = count;
+    float sum = 0;
+    int n = 0;
+    for (int k = 0; k < count; k++)
+        if (outputs[k].ms > 0) { sum += outputs[k].ms; n++; }
+    lastMs = n ? sum / (float) n : 0;
+    return true;
+}
+
+bool FrameGen::generate(const float *phases, int count) {
+    if (broken || !havePair) return false;
+    count = std::min(count, (int) kOutputs);
+    VkSemaphore wait = VK_NULL_HANDLE;
+    waitGlFence(wait);
     for (int k = 0; k < count; k++) {
         if (outputs[k].syncFd >= 0) { close(outputs[k].syncFd); outputs[k].syncFd = -1; }
         if (!recordPhase(k, phases[k], k == 0 ? wait : VK_NULL_HANDLE)) return false;
@@ -582,14 +967,17 @@ void FrameGen::dropOutputs(int from) {
 void FrameGen::destroy() {
     if (device.device != VK_NULL_HANDLE) vkDeviceWaitIdle(device.device);
     saveCache();
-    engine.reset();
+    resetEngines();
     destroySized();
     if (device.device != VK_NULL_HANDLE) {
-        for (Output &o : outputs) {
+        for (int k = 0; k < kOutputs; k++) {
+            Output &o = outputs[k];
             if (o.fence) vkDestroyFence(device.device, o.fence, nullptr);
             if (o.done) vkDestroySemaphore(device.device, o.done, nullptr);
+            if (chainDone[k]) vkDestroySemaphore(device.device, chainDone[k], nullptr);
             o.fence = VK_NULL_HANDLE;
             o.done = VK_NULL_HANDLE;
+            chainDone[k] = VK_NULL_HANDLE;
             o.cmd = VK_NULL_HANDLE;
         }
         if (glDone) vkDestroySemaphore(device.device, glDone, nullptr);
@@ -603,7 +991,11 @@ void FrameGen::destroy() {
     pool = VK_NULL_HANDLE;
     device.close();
     vulkanReady = false;
+    vulkanBroken = false;
     engineQuality = false;
+    activeEngine = -1;
+    activeLsfgCachePath.clear();
+    extSourceSeq = 0;
     broken = false;
     reason.clear();
 }

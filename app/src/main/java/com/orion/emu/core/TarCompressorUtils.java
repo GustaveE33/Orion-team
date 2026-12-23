@@ -4,6 +4,8 @@ import android.content.Context;
 import android.net.Uri;
 import android.util.Log;
 
+import com.orion.emu.contents.OldPaths;
+
 import org.apache.commons.compress.archivers.ArchiveInputStream;
 import org.apache.commons.compress.archivers.ArchiveOutputStream;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
@@ -24,6 +26,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
 
 public abstract class TarCompressorUtils {
     public enum Type {XZ, ZSTD}
@@ -112,6 +115,13 @@ public abstract class TarCompressorUtils {
         return extract(type, context, assetFile, destination, null);
     }
 
+    public static boolean extractAndFix(Type type, Context context, String assetFile, File destination) {
+        ArrayList<File> extracted = new ArrayList<>();
+        if (!extract(type, context, assetFile, destination, collect(extracted))) return false;
+        OldPaths.fix(extracted);
+        return true;
+    }
+
     public static boolean extract(Type type, Context context, String assetFile, File destination, OnExtractFileListener onExtractFileListener) {
         try {
             return extract(type, Packs.open(context, assetFile), destination, onExtractFileListener);
@@ -123,6 +133,20 @@ public abstract class TarCompressorUtils {
 
     public static boolean extract(Type type, Context context, Uri source, File destination) {
         return extract(type, context, source, destination, null);
+    }
+
+    public static boolean extractAndFix(Type type, Context context, Uri source, File destination) {
+        ArrayList<File> extracted = new ArrayList<>();
+        if (!extract(type, context, source, destination, collect(extracted))) return false;
+        OldPaths.fix(extracted);
+        return true;
+    }
+
+    private static OnExtractFileListener collect(ArrayList<File> extracted) {
+        return (file, size) -> {
+            extracted.add(file);
+            return file;
+        };
     }
 
     public static boolean extract(Type type, Context context, Uri source, File destination, OnExtractFileListener onExtractFileListener) {

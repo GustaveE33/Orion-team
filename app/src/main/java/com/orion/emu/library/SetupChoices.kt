@@ -51,6 +51,8 @@ class SetupChoices(context: Context, val arm64ec: Boolean) {
 
     val fexcore: List<Choice> = plain(bundled(R.array.fexcore_version_entries) + installed(ContentType.CONTENT_TYPE_FEXCORE))
 
+    val box64ec: List<Choice> = listOf(Choice("", "Off (use FEXCore)")) + plain(installed(ContentType.CONTENT_TYPE_BOX64EC))
+
     /** The DirectDraw wrappers that come as packages. */
     val d7vk: List<Choice> = contents.getProfiles(ContentType.CONTENT_TYPE_D7VK).orEmpty()
         .map { Choice("d7vk-${it.verName}-${it.verCode}", "D7VK ${it.verName.removePrefix("d7vk-")}") }

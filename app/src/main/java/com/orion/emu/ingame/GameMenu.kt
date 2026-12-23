@@ -14,7 +14,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.withStyle
 import kotlinx.coroutines.flow.filter
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.SideEffect
+import com.orion.emu.core.LosslessManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.orion.emu.ui.LocalPadScope
 import com.orion.emu.ui.Pad
 import com.orion.emu.ui.PadScope
@@ -124,7 +128,7 @@ import kotlinx.coroutines.delay
 
 /** A page that has a [parent] goes back to it, the others to the main page. */
 enum class Page(val title: String, val parent: Page? = null) {
-    MAIN(""), CONTROLS("Input controls"), HUD("Orion HUD"), SCREEN("Display"), COLOUR("Colour", SCREEN), FRAMES("Frame rate", SCREEN), POWER("Power", SCREEN), FRAMEGEN("Orion FG", SCREEN), TASKS("Task Manager"), FRIENDS("Friends"), LOGS("Logs")
+    MAIN(""), CONTROLS("Input controls"), HUD("Orion HUD"), SCREEN("Display"), COLOUR("Colour", SCREEN), FRAMES("Frame rate", SCREEN), POWER("Power", SCREEN), FRAMEGEN("Frame Gen", SCREEN), TASKS("Task Manager"), FRIENDS("Friends"), LOGS("Logs")
 }
 
 /** What the menu asks of the layer that holds it. */
@@ -577,7 +581,7 @@ private fun ScreenPage(session: GameSession, actions: MenuActions) {
         SettingRow("Colour", Modifier.padReturn(Page.COLOUR.name), icon = Icons.Palette, value = preset?.let { "${it.label} ${session.colorStrength} %" } ?: "Off", onClick = { open(Page.COLOUR) })
         SettingRow("Frame rate", Modifier.padReturn(Page.FRAMES.name), icon = Icons.Timer, value = if (session.fpsLimit > 0) "${session.fpsLimit} FPS" else "No limit", onClick = { open(Page.FRAMES) })
         SettingRow("Power", Modifier.padReturn(Page.POWER.name), icon = Icons.Sun, value = session.power.state().let { st -> if (st.goalMinutes > 0) "Play for ${duration(st.goalMinutes)}" else PowerPlan.NAMES.getOrNull(st.preset) }, onClick = { open(Page.POWER) })
-        SettingRow("Orion FG", Modifier.padReturn(Page.FRAMEGEN.name), icon = Icons.Bolt, value = session.frameGen.let { if (it.enabled) "On" else "Off" }, onClick = { open(Page.FRAMEGEN) })
+        SettingRow("Frame Gen", Modifier.padReturn(Page.FRAMEGEN.name), icon = Icons.Bolt, value = session.frameGen.engineTitle(), onClick = { open(Page.FRAMEGEN) })
     }
     Label("Magnifier")
     Segmented(ZOOMS.map { it.first }, nearest(ZOOMS, zoom), Modifier.fillMaxWidth()) {
@@ -614,8 +618,10 @@ private val FRAME_CHOICES = listOf(30, 45, 60, 90, 120)
 
 @Composable
 private fun FrameGenPage(session: GameSession) {
+    val context = LocalContext.current
     var fg by remember { mutableStateOf(session.frameGen) }
     var stats by remember { mutableStateOf(session.frameGenStats()) }
+    var lsfgStatus by remember { mutableStateOf(LosslessManager.status(context)) }
     DisposableEffect(Unit) {
         session.frameGenPageOpen(true)
         onDispose { session.frameGenPageOpen(false) }
@@ -630,52 +636,151 @@ private fun FrameGenPage(session: GameSession) {
             delay(500)
         }
     }
-    SettingsGroup(null) {
-        SwitchRow("Orion FG", Icons.Bolt, fg.enabled, detail = "Frame generation: makes frames between the game's own, on the GPU") { change(fg.copy(enabled = it)) }
+    LaunchedEffect(fg.enabled, fg.engine) {
+        if (fg.enabled && fg.engine == FrameGenSettings.ENGINE_LSFG) {
+            val built = withContext(Dispatchers.IO) {
+                if (!lsfgStatus.cacheReady) LosslessManager.resolveReadyCachePath(context) else ""
+            }
+            lsfgStatus = withContext(Dispatchers.IO) { LosslessManager.status(context) }
+            if (built.isNotEmpty()) {
+                session.frameGen = fg
+            }
+        }
+    }
+
+    Label("Frame Gen")
+    Pick("Off", !fg.enabled, Modifier.fillMaxWidth()) { change(fg.copy(enabled = false)) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Pick("Orion FG", fg.enabled && fg.engine == FrameGenSettings.ENGINE_ORION, Modifier.weight(1f)) {
+            change(fg.copy(enabled = true, engine = FrameGenSettings.ENGINE_ORION))
+        }
+        Pick("LSFG Native", fg.enabled && fg.engine == FrameGenSettings.ENGINE_LSFG, Modifier.weight(1f)) {
+            change(fg.copy(enabled = true, engine = FrameGenSettings.ENGINE_LSFG, multiplier = fg.multiplier.coerceIn(2, 4)))
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Pick("WFG", fg.enabled && fg.engine == FrameGenSettings.ENGINE_WFG, Modifier.weight(1f)) {
+            change(fg.copy(enabled = true, engine = FrameGenSettings.ENGINE_WFG, multiplier = fg.multiplier.coerceIn(2, 4)))
+        }
+        Pick("Win-FG Native", fg.enabled && fg.engine == FrameGenSettings.ENGINE_WINFG, Modifier.weight(1f)) {
+            change(fg.copy(enabled = true, engine = FrameGenSettings.ENGINE_WINFG, multiplier = fg.multiplier.coerceIn(2, 4)))
+        }
+    }
+
+    if (fg.enabled && fg.engine == FrameGenSettings.ENGINE_LSFG && !lsfgStatus.cacheReady) {
+        Text(
+            "LSFG Native needs Lossless.dll: download Lossless Scaling in Steam, or import Lossless.dll in Orion Settings.",
+            color = InkSoft,
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
     if (stats.state == 3 || stats.state == 4) {
         Text(session.frameGenReason().ifEmpty { "Not available on this phone" }, color = InkSoft, style = MaterialTheme.typography.bodySmall)
     }
+
     if (fg.enabled) {
-        Label("Frames per game frame")
-        val modes = listOf("Auto", "2×", "3×", "4×", "Target")
-        val at = if (fg.mode == 2) 4 else if (fg.mode == 0) 0 else fg.multiplier - 1
-        Segmented(modes, at, Modifier.fillMaxWidth()) {
-            change(when (it) {
-                0 -> fg.copy(mode = 0, multiplier = 4)
-                4 -> fg.copy(mode = 2)
-                else -> fg.copy(mode = 1, multiplier = it + 1)
-            })
-        }
-        if (fg.mode == 0) Text("Uses as many as your screen can show, up to 4×", color = InkSoft, style = MaterialTheme.typography.bodySmall)
-        if (fg.mode == 2) {
-            Text("Without Force: never more than 4× the game's own frame rate, nor what your screen can show", color = InkSoft, style = MaterialTheme.typography.bodySmall)
-            LabelledSlider("Target frame rate", "${fg.target} FPS", (fg.target - 30) / 150f, 0f..1f) { change(fg.copy(target = 30 + (it * 30).roundToInt() * 5)) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(60, 90, 120, 144).forEach { Pick("$it", fg.target == it, Modifier.weight(1f)) { change(fg.copy(target = it)) } }
+        when (fg.engine) {
+            FrameGenSettings.ENGINE_ORION -> {
+                Label("Frames per game frame")
+                val modes = listOf("Auto", "2×", "3×", "4×", "Target")
+                val at = if (fg.mode == 2) 4 else if (fg.mode == 0) 0 else fg.multiplier - 1
+                Segmented(modes, at, Modifier.fillMaxWidth()) {
+                    change(when (it) {
+                        0 -> fg.copy(mode = 0, multiplier = 4)
+                        4 -> fg.copy(mode = 2)
+                        else -> fg.copy(mode = 1, multiplier = it + 1)
+                    })
+                }
+                if (fg.mode == 0) Text("Uses as many as your screen can show, up to 4×", color = InkSoft, style = MaterialTheme.typography.bodySmall)
+                if (fg.mode == 2) {
+                    Text("Without Force: never more than 4× the game's own frame rate, nor what your screen can show", color = InkSoft, style = MaterialTheme.typography.bodySmall)
+                    LabelledSlider("Target frame rate", "${fg.target} FPS", (fg.target - 30) / 150f, 0f..1f) { change(fg.copy(target = 30 + (it * 30).roundToInt() * 5)) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(60, 90, 120, 144).forEach { Pick("$it", fg.target == it, Modifier.weight(1f)) { change(fg.copy(target = it)) } }
+                    }
+                }
+                SwitchRow("Force the setting", Icons.Bolt, fg.force, detail = if (fg.mode == 2) "Keep aiming at the target frame rate even when the GPU is too busy for it (it may stutter or slow the game)" else "Keep this many frames even when the GPU is too busy for it (it may stutter or slow the game)") { change(fg.copy(force = it)) }
+                Label("Engine")
+                Segmented(listOf("Balanced", "Quality"), if (fg.quality) 1 else 0, Modifier.fillMaxWidth()) { change(fg.copy(quality = it == 1)) }
+                Text(if (fg.quality) "More careful where things cross, and costs the GPU more (about 40 % more on a Snapdragon 888)" else "Lighter on the GPU: the right one for most games", color = InkSoft, style = MaterialTheme.typography.bodySmall)
+                if (!fg.quality) {
+                    Label("GPU cost of a generated frame")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Auto", "Full", "Mid", "Fast").forEachIndexed { i, name -> Pick(name, fg.cost == i, Modifier.weight(1f)) { change(fg.copy(cost = i)) } }
+                    }
+                    val tierNames = listOf("full", "mid", "fast")
+                    val now = tierNames.getOrElse(stats.tier) { "" }
+                    Text(when (fg.cost) {
+                        0 -> "The app picks for this GPU and changes it while you play when the GPU is too busy" + (if (stats.state == 2 && now.isNotEmpty()) " (now: $now)" else "")
+                        1 -> "Best picture, most GPU time (about 7 to 10 ms on a Mali-G615 at 720p ×2)"
+                        2 -> "Slightly less sharp where things move, about half the GPU time (about 6 ms on a Mali-G615 at 720p ×2)"
+                        else -> "Least GPU time, a little softer in fast motion (about 2.7 ms on a Mali-G615 at 720p ×2)"
+                    }, color = InkSoft, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+
+            FrameGenSettings.ENGINE_LSFG -> {
+                Label("Frames per game frame")
+                val multIdx = (fg.multiplier.coerceIn(2, 4) - 2)
+                Segmented(listOf("2×", "3×", "4×"), multIdx, Modifier.fillMaxWidth()) {
+                    change(fg.copy(multiplier = it + 2))
+                }
+                Label("Motion detail")
+                val detailIdx = when {
+                    fg.flowScale < 0.62f -> 0
+                    fg.flowScale < 0.88f -> 1
+                    else -> 2
+                }
+                Segmented(listOf("Low", "Medium", "High"), detailIdx, Modifier.fillMaxWidth()) {
+                    val scale = when (it) {
+                        0 -> 0.50f
+                        1 -> 0.75f
+                        else -> 1.0f
+                    }
+                    change(fg.copy(flowScale = scale))
+                }
+                val cacheNote = if (lsfgStatus.cacheReady) " · ${lsfgStatus.variantName}" else ""
+                Text("LSFG 3.1 compute chain from Lossless.dll$cacheNote. Lower motion detail reduces GPU cost at high resolutions.", color = InkSoft, style = MaterialTheme.typography.bodySmall)
+            }
+
+            FrameGenSettings.ENGINE_WFG -> {
+                Label("Frames per game frame")
+                val multIdx = (fg.multiplier.coerceIn(2, 4) - 2)
+                Segmented(listOf("2×", "3×", "4×"), multIdx, Modifier.fillMaxWidth()) {
+                    change(fg.copy(multiplier = it + 2))
+                }
+                Label("Flow resolution")
+                Segmented(listOf("Balanced", "Fast"), if (fg.wfgFast) 1 else 0, Modifier.fillMaxWidth()) {
+                    change(fg.copy(wfgFast = it == 1))
+                }
+                Text(if (fg.wfgFast) "Dense Inverse Search optical flow at 180 px short-side flow for lower GPU load." else "Dense Inverse Search optical flow at 252 px short-side flow for cleaner motion.", color = InkSoft, style = MaterialTheme.typography.bodySmall)
+            }
+
+            else -> { // FrameGenSettings.ENGINE_WINFG
+                Label("Frames per game frame")
+                val multIdx = (fg.multiplier.coerceIn(2, 4) - 2)
+                Segmented(listOf("2×", "3×", "4×"), multIdx, Modifier.fillMaxWidth()) {
+                    change(fg.copy(multiplier = it + 2))
+                }
+                Label("Flow model")
+                Segmented(listOf("v4", "v3"), if (fg.winfgModel == 3) 1 else 0, Modifier.fillMaxWidth()) {
+                    change(fg.copy(winfgModel = if (it == 1) 3 else 4))
+                }
+                Label("Quality")
+                Segmented(listOf("Quality", "Balanced", "Fast"), fg.winfgPreset.coerceIn(0, 2), Modifier.fillMaxWidth()) {
+                    change(fg.copy(winfgPreset = it))
+                }
+                Text("Built-in optical flow shaders. v4 uses bidirectional occlusion gating; Quality/Balanced/Fast control pyramid flow resolution.", color = InkSoft, style = MaterialTheme.typography.bodySmall)
             }
         }
-        SwitchRow("Force the setting", Icons.Bolt, fg.force, detail = if (fg.mode == 2) "Keep aiming at the target frame rate even when the GPU is too busy for it (it may stutter or slow the game)" else "Keep this many frames even when the GPU is too busy for it (it may stutter or slow the game)") { change(fg.copy(force = it)) }
-        Label("Engine")
-        Segmented(listOf("Balanced", "Quality"), if (fg.quality) 1 else 0, Modifier.fillMaxWidth()) { change(fg.copy(quality = it == 1)) }
-        Text(if (fg.quality) "More careful where things cross, and costs the GPU more (about 40 % more on a Snapdragon 888)" else "Lighter on the GPU: the right one for most games", color = InkSoft, style = MaterialTheme.typography.bodySmall)
-        if (!fg.quality) {
-            Label("GPU cost of a generated frame")
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("Auto", "Full", "Mid", "Fast").forEachIndexed { i, name -> Pick(name, fg.cost == i, Modifier.weight(1f)) { change(fg.copy(cost = i)) } }
-            }
-            val tierNames = listOf("full", "mid", "fast")
-            val now = tierNames.getOrElse(stats.tier) { "" }
-            Text(when (fg.cost) {
-                0 -> "The app picks for this GPU and changes it while you play when the GPU is too busy" + (if (stats.state == 2 && now.isNotEmpty()) " (now: $now)" else "")
-                1 -> "Best picture, most GPU time (about 7 to 10 ms on a Mali-G615 at 720p ×2)"
-                2 -> "Slightly less sharp where things move, about half the GPU time (about 6 ms on a Mali-G615 at 720p ×2)"
-                else -> "Least GPU time, a little softer in fast motion (about 2.7 ms on a Mali-G615 at 720p ×2)"
-            }, color = InkSoft, style = MaterialTheme.typography.bodySmall)
-        }
+
         val gameFps = "%.0f".format(stats.gameFps)
         val line = when (stats.state) {
-            2 -> "Game $gameFps FPS  →  shown ${"%.0f".format(stats.shownFps)} FPS  (${"%.1f".format(stats.multiplier)}×, ${"%.1f".format(stats.ms)} ms a frame)"
+            2 -> if (stats.ms > 0f) {
+                "Game $gameFps FPS  →  shown ${"%.0f".format(stats.shownFps)} FPS  (${"%.1f".format(stats.multiplier)}×, ${"%.1f".format(stats.ms)} ms a frame)"
+            } else {
+                "Game $gameFps FPS  →  shown ${"%.0f".format(stats.shownFps)} FPS  (${"%.1f".format(stats.multiplier)}×)"
+            }
             1 -> if (stats.gameFps > 0) "Game $gameFps FPS: not generating (too slow, too fast or paused)" else "Waiting for the game's frames"
             4 -> "Game $gameFps FPS: paused for a while, the GPU is too busy for generated frames at this pace. It tries again by itself; Force the setting keeps it on"
             else -> ""

@@ -12,6 +12,9 @@
 #include <zerofg/zerofg.h>
 #include <string>
 
+#include "fg_vk_table.hpp"
+#include "lsfg/lsfg_probe.h"
+
 namespace orion {
 
 struct FgDevice {
@@ -40,6 +43,8 @@ struct FgDevice {
     VkPhysicalDeviceMemoryProperties memory{};
     zerofg::Capabilities capabilities;
     zerofg::Backend backend = zerofg::Backend::kCompat;
+    VkTable vk{};
+    lsfg::Caps lsfgCaps{};
 
     PFN_vkGetAndroidHardwareBufferPropertiesANDROID getBufferProperties = nullptr;
     PFN_vkGetPhysicalDeviceImageFormatProperties2 getImageFormatProperties2 = nullptr;

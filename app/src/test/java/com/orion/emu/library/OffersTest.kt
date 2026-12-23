@@ -68,4 +68,10 @@ class OffersTest {
         val all = manifest(wine("a", type = "Proton"), wine("b", type = "DXVK"))
         assertEquals(listOf("a"), RemoteList.read(all.offers(setOf("Proton", "Wine"), 21, 0).toString()).map { it.verName })
     }
+
+    @Test fun box64ecContentTypeParsesInRemoteLists() {
+        val offer = RemoteList.read("""[{"type":"Box64EC","verName":"0.3.7-ec","verCode":1,"remoteUrl":"https://a.example/box64ec.wcp"}]""").single()
+        assertEquals(ContentProfile.ContentType.CONTENT_TYPE_BOX64EC, offer.type)
+        assertEquals("0.3.7-ec", offer.verName)
+    }
 }

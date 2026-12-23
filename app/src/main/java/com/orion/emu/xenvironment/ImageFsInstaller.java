@@ -86,6 +86,7 @@ public abstract class ImageFsInstaller {
             if (!TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context, version + ".tzst", target, count)) return false;
         }
         for (String driver : bundled) drivers.extractDriverFromResources(driver, count);
+        com.orion.emu.contents.OldPaths.fix(rootDir);
 
         imageFs.createImgVersionFile(LATEST_VERSION);
         resetContainerImgVersions(context);

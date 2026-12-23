@@ -24,7 +24,7 @@ public class ALSAComponent extends EnvironmentComponent {
         File androidALSAModule = new File(imageFS.getLibDir(), "alsa-lib/libasound_module_pcm_android_alsa.so");
         if (!androidALSAModule.exists()) {
             Log.d("ALSAComponent", "Extracting ALSA assets");
-            TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context, "alsa.tzst", imageFS.getRootDir());
+            TarCompressorUtils.extractAndFix(TarCompressorUtils.Type.ZSTD, context, "alsa.tzst", imageFS.getRootDir());
         }    
     }
 

@@ -574,6 +574,27 @@ Java_com_orion_emu_widget_XServerView_nativeSetFrameGenPaused(JNIEnv *env, jobje
 
 // Frame generation: on or off, how many frames to show per game frame, and which engine. Safe from any thread.
 extern "C" JNIEXPORT void JNICALL
+Java_com_orion_emu_widget_XServerView_nativeSetFrameGenEngine(JNIEnv *env, jobject thiz, jint engine, jfloat flowScale, jboolean wfgFast, jint winfgModel, jint winfgPreset, jstring lsfgCachePath) {
+    (void) thiz;
+    renderer.fgEngine = engine;
+    renderer.fgFlowScale = flowScale;
+    renderer.fgWfgFast = wfgFast == JNI_TRUE;
+    renderer.fgWinFgModel = winfgModel;
+    renderer.fgWinFgPreset = winfgPreset;
+    if (lsfgCachePath) {
+        const char *chars = env->GetStringUTFChars(lsfgCachePath, nullptr);
+        if (chars) {
+            renderer.setLsfgCachePath(chars);
+            env->ReleaseStringUTFChars(lsfgCachePath, chars);
+        }
+    } else {
+        renderer.setLsfgCachePath("");
+    }
+    renderer.fgGuard.cap = 0;
+    renderer.requestRenderer();
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_orion_emu_widget_XServerView_nativeSetFrameGen(JNIEnv *env, jobject thiz, jboolean enabled, jint mode, jint multiplier, jint target, jboolean quality, jint cost, jboolean force) {
     renderer.fgMode = mode;
     renderer.fgMultiplier = multiplier;

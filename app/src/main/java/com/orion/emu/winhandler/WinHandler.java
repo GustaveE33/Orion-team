@@ -87,6 +87,14 @@ public class WinHandler {
     private volatile boolean vibrationRunning = false;
     private boolean[] vibrationEnabledSlots = new boolean[MAX_CONTROLLERS]; // per-slot vibration toggle
     private volatile boolean phoneRumble = true; // the game's rumble may make the phone itself vibrate (the in-game menu's choice for this game)
+    private volatile boolean directControllerEnabled = true;
+    private volatile long stickUpdateMinIntervalMs = 0;
+    private volatile String rumbleTarget = "controller";
+    private volatile int rumbleIntensity = 100;
+    private volatile String rumbleMotors = "both";
+    private final long[] lastStickWriteMs = new long[MAX_CONTROLLERS];
+    private final Runnable[] deferredFlush = new Runnable[MAX_CONTROLLERS];
+    private final GamepadState[] deferredState = new GamepadState[MAX_CONTROLLERS];
 
     private boolean xinputDisabled;
     private boolean xinputDisabledInitialized = false;
@@ -490,15 +498,55 @@ public class WinHandler {
         });
     }
 
+    private void applyToMotor(Vibrator vibrator, int intensity, int durationMs, boolean cancel) {
+        if (vibrator == null || !vibrator.hasVibrator()) return;
+        if (!cancel && intensity > 0) {
+            int amplitude = clampAmplitude(intensity);
+            int duration = Math.max(1, durationMs);
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createOneShot(duration, amplitude));
+            } else {
+                vibrator.vibrate(duration);
+            }
+        } else {
+            vibrator.cancel();
+        }
+    }
+
+    private int scaleRumble(int raw) {
+        if (raw <= 0 || rumbleIntensity <= 0) return 0;
+        return Math.max(1, Math.min(65535, Math.round(raw * (rumbleIntensity / 100.0f))));
+    }
+
     private void triggerVibration(int strong, int weak, int durationMs, int slot) {
         if (!isValidSlot(slot)) return;
 
         // A duration of 0 means cancel, not vibrate
-        boolean shouldCancel = (durationMs == 0 && strong == 0 && weak == 0);
+        boolean shouldCancel = (durationMs == 0 && strong == 0 && weak == 0)
+                || "off".equals(rumbleTarget) || rumbleIntensity <= 0;
 
-        Vibrator vibrator = null;
-        android.os.VibratorManager vibratorManager = null;
-        boolean hasMultiMotor = false;
+        int effStrong = 0;
+        int effWeak = 0;
+        if (!shouldCancel) {
+            switch (rumbleMotors) {
+                case "strong":
+                    effStrong = scaleRumble(strong);
+                    break;
+                case "weak":
+                    effWeak = scaleRumble(weak);
+                    break;
+                case "combined":
+                    int combined = scaleRumble(Math.max(strong, weak));
+                    effStrong = combined;
+                    effWeak = combined;
+                    break;
+                default:
+                    effStrong = scaleRumble(strong);
+                    effWeak = scaleRumble(weak);
+                    break;
+            }
+            if (effStrong == 0 && effWeak == 0) shouldCancel = true;
+        }
 
         // Find which deviceId owns this slot
         Integer deviceId = null;
@@ -509,99 +557,47 @@ public class WinHandler {
             }
         }
 
-        if (deviceId != null && deviceId.equals(OSC_DEVICE_ID)) {
-            // OSC is mapped to this slot — use the phone vibrator
-            vibrator = (Vibrator) activity.getSystemService(Context.VIBRATOR_SERVICE);
-            if (!phoneRumble) {
-                if (vibrator != null) vibrator.cancel();
-                return;
-            }
-        } else if (deviceId != null) {
-            // Physical controller
+        boolean isOsc = deviceId != null && deviceId.equals(OSC_DEVICE_ID);
+        boolean vibrateController = !isOsc && deviceId != null
+                && ("controller".equals(rumbleTarget) || "both".equals(rumbleTarget));
+        boolean vibratePhone = "phone".equals(rumbleTarget) || "both".equals(rumbleTarget)
+                || (isOsc && "controller".equals(rumbleTarget));
+
+        if (!isOsc && deviceId != null && (vibrateController || "off".equals(rumbleTarget))) {
             android.view.InputDevice device = android.view.InputDevice.getDevice(deviceId);
             if (device != null) {
+                boolean cancelSlot = shouldCancel || !vibrateController || !vibrationEnabledSlots[slot];
+                Vibrator vibrator = null;
+                android.os.VibratorManager vibratorManager = null;
+                boolean hasMultiMotor = false;
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
                     vibratorManager = device.getVibratorManager();
                     if (vibratorManager != null && vibratorManager.getVibratorIds().length > 1) {
                         hasMultiMotor = true;
                     }
                 }
-
-                if (!hasMultiMotor) {
-                    // Use VibratorManager for single-motor on API 31+ (getVibrator() is deprecated)
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
-                            && vibratorManager != null) {
+                if (hasMultiMotor && vibratorManager != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    int[] vibratorIds = vibratorManager.getVibratorIds();
+                    if (vibratorIds.length >= 1) applyToMotor(vibratorManager.getVibrator(vibratorIds[0]), effStrong, durationMs, cancelSlot);
+                    if (vibratorIds.length >= 2) applyToMotor(vibratorManager.getVibrator(vibratorIds[1]), effWeak, durationMs, cancelSlot);
+                } else {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && vibratorManager != null) {
                         int[] ids = vibratorManager.getVibratorIds();
-                        if (ids.length > 0) {
-                            vibrator = vibratorManager.getVibrator(ids[0]);
-                        }
+                        if (ids.length > 0) vibrator = vibratorManager.getVibrator(ids[0]);
                     } else {
                         vibrator = device.getVibrator();
                     }
-
-                    if (vibrator != null && !vibrator.hasVibrator()) vibrator = null;
+                    applyToMotor(vibrator, Math.max(effStrong, effWeak), durationMs, cancelSlot);
                 }
             }
         }
 
-        // If vibration is disabled for this slot, cancel any active vibration and return
-        if (!vibrationEnabledSlots[slot]) {
-            if (hasMultiMotor && vibratorManager != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                int[] vibratorIds = vibratorManager.getVibratorIds();
-                if (vibratorIds.length >= 1) vibratorManager.getVibrator(vibratorIds[0]).cancel();
-                if (vibratorIds.length >= 2) vibratorManager.getVibrator(vibratorIds[1]).cancel();
-            } else if (vibrator != null) {
-                vibrator.cancel();
-            }
-            return;
+        if (vibratePhone || "off".equals(rumbleTarget)) {
+            Vibrator phone = (Vibrator) activity.getSystemService(Context.VIBRATOR_SERVICE);
+            boolean cancelPhone = shouldCancel || !vibratePhone || !phoneRumble || !vibrationEnabledSlots[slot];
+            applyToMotor(phone, Math.max(effStrong, effWeak), durationMs, cancelPhone);
         }
-
-        if (hasMultiMotor && vibratorManager != null
-                && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-        int[] vibratorIds = vibratorManager.getVibratorIds();
-
-        if (vibratorIds.length >= 1) {
-            Vibrator vStrong = vibratorManager.getVibrator(vibratorIds[0]);
-            if (!shouldCancel && strong > 0) {
-                int amplitude = clampAmplitude(strong);
-                int duration = Math.max(1, durationMs);
-                vStrong.vibrate(VibrationEffect.createOneShot(duration, amplitude));
-            } else {
-                vStrong.cancel();
-            }
-        }
-
-        if (vibratorIds.length >= 2) {
-            Vibrator vWeak = vibratorManager.getVibrator(vibratorIds[1]);
-            if (!shouldCancel && weak > 0) {
-                int amplitude = clampAmplitude(weak);
-                int duration = Math.max(1, durationMs);
-                vWeak.vibrate(VibrationEffect.createOneShot(duration, amplitude));
-            } else {
-                vWeak.cancel();
-            }
-        }
-        return;
     }
-
-    // --- Single-motor path ---
-    if (vibrator == null || !vibrator.hasVibrator())
-        return;
-
-    if (!shouldCancel && (strong > 0 || weak > 0)) {
-        int intensity = Math.max(strong, weak);
-        int amplitude = clampAmplitude(intensity);
-        int duration = Math.max(1, durationMs);
-
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            vibrator.vibrate(VibrationEffect.createOneShot(duration, amplitude));
-        } else {
-            vibrator.vibrate(duration);
-        }
-    } else {
-        vibrator.cancel();
-    }
-}
 
 /** Maps a 0–65535 intensity value to a 1–255 VibrationEffect amplitude. */
 private int clampAmplitude(int value) {
@@ -618,6 +614,43 @@ public boolean isVibrationEnabledForSlot(int slot) {
 
 public void setPhoneRumble(boolean on) {
     phoneRumble = on;
+}
+
+public void setDirectControllerEnabled(boolean enabled) {
+    directControllerEnabled = enabled;
+}
+
+public void setStickUpdateRate(String rate) {
+    if (rate == null || rate.isEmpty() || "auto".equalsIgnoreCase(rate)) {
+        stickUpdateMinIntervalMs = 0;
+        return;
+    }
+    try {
+        int hz = Integer.parseInt(rate);
+        stickUpdateMinIntervalMs = hz > 0 ? Math.max(1L, 1000L / hz) : 0;
+    } catch (NumberFormatException e) {
+        stickUpdateMinIntervalMs = 0;
+    }
+}
+
+public void setRumbleTarget(String target) {
+    rumbleTarget = (target == null || target.isEmpty()) ? "controller" : target;
+}
+
+public void setRumbleIntensity(String intensity) {
+    if (intensity == null || intensity.isEmpty()) {
+        rumbleIntensity = 100;
+        return;
+    }
+    try {
+        rumbleIntensity = Math.max(0, Math.min(100, Integer.parseInt(intensity)));
+    } catch (NumberFormatException e) {
+        rumbleIntensity = 100;
+    }
+}
+
+public void setRumbleMotors(String motors) {
+    rumbleMotors = (motors == null || motors.isEmpty()) ? "both" : motors;
 }
 
 public void setVibrationEnabledForSlot(int slot, boolean enabled) {
@@ -727,11 +760,12 @@ public void setVibrationEnabledForSlot(int slot, boolean enabled) {
     }
 
     public void sendGamepadState() {
+        if (!directControllerEnabled) return;
         if (oscPending.compareAndSet(false, true)) inputHandler.post(() -> { oscPending.set(false); writeOscState(); });
     }
 
     public void sendGamepadState(ExternalController controller) {
-        if (controller == null) return;
+        if (!directControllerEnabled || controller == null) return;
         final int id = controller.getDeviceId();
         java.util.concurrent.atomic.AtomicBoolean pending = controllerPending.computeIfAbsent(id, k -> new java.util.concurrent.atomic.AtomicBoolean());
         if (pending.compareAndSet(false, true)) inputHandler.post(() -> { pending.set(false); writeControllerState(controller); });
@@ -769,7 +803,7 @@ public void setVibrationEnabledForSlot(int slot, boolean enabled) {
 
         int slot = assignSlot(OSC_DEVICE_ID);
         if (slot >= 0 && writers[slot] != null) {
-            writers[slot].writeGamepadState(profile.getGamepadState());
+            flushSlotState(slot, profile.getGamepadState());
         }
     }
 
@@ -794,7 +828,49 @@ public void setVibrationEnabledForSlot(int slot, boolean enabled) {
 
         int slot = assignSlot(controller.getDeviceId());
         if (slot >= 0 && writers[slot] != null) {
-            writers[slot].writeGamepadState(gamepadState);
+            flushSlotState(slot, gamepadState);
+        }
+    }
+
+    private void cancelDeferredFlush(int slot) {
+        if (!isValidSlot(slot)) return;
+        if (deferredFlush[slot] != null) {
+            inputHandler.removeCallbacks(deferredFlush[slot]);
+            deferredFlush[slot] = null;
+        }
+        lastStickWriteMs[slot] = 0;
+    }
+
+    private void flushSlotState(int slot, GamepadState state) {
+        FakeInputWriter writer = writers[slot];
+        if (writer == null) return;
+        long minInterval = stickUpdateMinIntervalMs;
+        if (minInterval <= 0 || writer.hasDiscreteChange(state)) {
+            cancelDeferredFlush(slot);
+            writer.writeGamepadState(state);
+            lastStickWriteMs[slot] = android.os.SystemClock.uptimeMillis();
+            return;
+        }
+        long now = android.os.SystemClock.uptimeMillis();
+        long elapsed = now - lastStickWriteMs[slot];
+        if (elapsed >= minInterval) {
+            cancelDeferredFlush(slot);
+            writer.writeGamepadState(state);
+            lastStickWriteMs[slot] = now;
+            return;
+        }
+        if (deferredState[slot] == null) deferredState[slot] = new GamepadState();
+        deferredState[slot].copy(state);
+        if (deferredFlush[slot] == null) {
+            deferredFlush[slot] = () -> {
+                deferredFlush[slot] = null;
+                FakeInputWriter w = writers[slot];
+                if (w != null && deferredState[slot] != null) {
+                    w.writeGamepadState(deferredState[slot]);
+                    lastStickWriteMs[slot] = android.os.SystemClock.uptimeMillis();
+                }
+            };
+            inputHandler.postDelayed(deferredFlush[slot], minInterval - elapsed);
         }
     }
 
@@ -805,6 +881,7 @@ public void setVibrationEnabledForSlot(int slot, boolean enabled) {
         usedSlots.remove(slot);
         inputHandler.postDelayed(() -> {
             if (!usedSlots.contains(slot) && writers[slot] != null) {
+                cancelDeferredFlush(slot);
                 writers[slot].destroy();
                 writers[slot] = null;
             }
@@ -839,6 +916,7 @@ public void setVibrationEnabledForSlot(int slot, boolean enabled) {
     private void releaseSlot(int deviceId) {
         Integer slot = deviceToSlot.remove(deviceId);
         if (slot != null) {
+            cancelDeferredFlush(slot);
             if (writers[slot] != null) {
                 writers[slot].destroy();
                 writers[slot] = null;
@@ -868,6 +946,7 @@ public void setVibrationEnabledForSlot(int slot, boolean enabled) {
      *                      /home/xuser/fake-input)
      */
     public void setFakeInputPath(String fakeInputPath) {
+        if (!directControllerEnabled) return;
         if (fakeInputPath != null && !fakeInputPath.isEmpty()) {
             this.fakeInputBasePath = fakeInputPath;
             Log.d("WinHandler", "FakeInputWriter base path set: " + fakeInputPath);
@@ -881,6 +960,8 @@ public void setVibrationEnabledForSlot(int slot, boolean enabled) {
             inputManager.unregisterInputDeviceListener(inputDeviceListener);
         }
         for (int i = 0; i < MAX_CONTROLLERS; i++) {
+            deferredFlush[i] = null;
+            lastStickWriteMs[i] = 0;
             if (writers[i] != null) {
                 writers[i].destroy();
                 writers[i] = null;

@@ -69,8 +69,22 @@ jobs:
           KEY_ALIAS: ${{ secrets.ORION_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ORION_KEY_PASSWORD }}
         run: |
-          test -n "$KEYSTORE_BASE64" || { echo "ORION_KEYSTORE_BASE64 is not set" >&2; exit 1; }
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/orion.jks"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/orion.jks"
+          else
+            echo "ORION_KEYSTORE_BASE64 is not set; generating a temporary signing key"
+            KEYSTORE_PASSWORD="orionmod-temp-password"
+            KEY_ALIAS="orion-mod"
+            KEY_PASSWORD="$KEYSTORE_PASSWORD"
+            keytool -genkeypair \
+              -keystore "$RUNNER_TEMP/orion.jks" \
+              -storetype PKCS12 \
+              -alias "$KEY_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KEYSTORE_PASSWORD" \
+              -keypass "$KEY_PASSWORD" \
+              -dname "CN=Orion Mod, O=Orion, C=US"
+          fi
           {
             echo "storeFile=$RUNNER_TEMP/orion.jks"
             echo "storePassword=$KEYSTORE_PASSWORD"
@@ -80,17 +94,13 @@ jobs:
       - name: Build the release APK
         env:
           ORION_KEYSTORE_PROPS: ${{ runner.temp }}/keystore.properties
-          # where a phone looks for its downloads, the public keys that sign them, and where crash reports go. The first two
-          # are required: without them a release cannot fetch its system files on first start.
+          # This fork bakes its beta manifest URL in app/build.gradle and skips key pinning unless ORION_MANIFEST_KEYS is provided.
           ORION_MANIFEST_URLS: ${{ secrets.ORION_MANIFEST_URLS }}
           ORION_MANIFEST_KEYS: ${{ secrets.ORION_MANIFEST_KEYS }}
-          ORION_MANIFEST_CHANNEL: ${{ vars.ORION_MANIFEST_CHANNEL || 'stable' }}
+          ORION_MANIFEST_CHANNEL: ${{ vars.ORION_MANIFEST_CHANNEL || 'beta' }}
           ORION_REPORT_URL: ${{ vars.ORION_REPORT_URL }}
           ORION_SGDB_KEY: ${{ secrets.ORION_SGDB_KEY }}
-        run: |
-          test -n "$ORION_MANIFEST_URLS" || { echo "ORION_MANIFEST_URLS is not set: this APK could not download its system files" >&2; exit 1; }
-          test -n "$ORION_MANIFEST_KEYS" || { echo "ORION_MANIFEST_KEYS is not set: this APK could not trust any download" >&2; exit 1; }
-          ./gradlew assembleRelease
+        run: ./gradlew assembleRelease
       - name: Name it and hash it
         run: |
           mkdir -p dist
@@ -103,5 +113,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" dist/* --draft --title "Orion ${GITHUB_REF_NAME}" --generate-notes \
+          gh release create "${GITHUB_REF_NAME}" dist/* --title "Orion ${GITHUB_REF_NAME}" --generate-notes \
             || gh release upload "${GITHUB_REF_NAME}" dist/* --clobber

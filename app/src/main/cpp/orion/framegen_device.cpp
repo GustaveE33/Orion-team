@@ -48,6 +48,7 @@ bool FgDevice::open(const Options &options, std::string &why) {
     vendorId = props.vendorID;
     snprintf(name, sizeof name, "%s", props.deviceName);
     vkGetPhysicalDeviceMemoryProperties(physical, &memory);
+    populateVkTableInstance(vk, instance);
 
     // a family that computes; one that does not also draw, if the GPU has one, can run beside the game's own work
     uint32_t families = 0;
@@ -66,6 +67,9 @@ bool FgDevice::open(const Options &options, std::string &why) {
     vkEnumerateDeviceExtensionProperties(physical, nullptr, &extensionCount, nullptr);
     std::vector<VkExtensionProperties> extensions(extensionCount);
     vkEnumerateDeviceExtensionProperties(physical, nullptr, &extensionCount, extensions.data());
+
+    lsfgCaps = lsfg::Caps{};
+    lsfgCaps.features = lsfg::queryFeatures(vk, physical, extensions, true);
 
     std::vector<const char *> enabled;
     if (options.external) {
@@ -114,44 +118,99 @@ bool FgDevice::open(const Options &options, std::string &why) {
         half = half16.shaderFloat16 == VK_TRUE;
         if (half && apiVersion < VK_API_VERSION_1_2) enabled.push_back(VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME);
     }
-    VkPhysicalDeviceShaderFloat16Int8Features halfEnable{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES};
-    halfEnable.shaderFloat16 = VK_TRUE;
-    VkPhysicalDeviceSynchronization2Features sync2Enable{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES};
-    sync2Enable.synchronization2 = VK_TRUE;
-    VkPhysicalDeviceFeatures2 enable{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
-    enable.features.shaderStorageImageExtendedFormats = VK_TRUE;
-    void *chain = nullptr;
-    if (sync2) { sync2Enable.pNext = chain; chain = &sync2Enable; }
-    if (half) { halfEnable.pNext = chain; chain = &halfEnable; }
-    enable.pNext = chain;
+    auto createDevice = [&](bool withLsfg, bool &usedPriority) -> VkResult {
+        std::vector<const char *> extList = enabled;
+        if (!usedPriority) {
+            extList.erase(std::remove(extList.begin(), extList.end(), VK_KHR_GLOBAL_PRIORITY_EXTENSION_NAME), extList.end());
+        }
+        if (withLsfg) {
+            for (const char *ext : lsfg::extensionNames(lsfgCaps.features)) {
+                bool dup = false;
+                for (const char *existing : extList) {
+                    if (!strcmp(existing, ext)) { dup = true; break; }
+                }
+                if (!dup) extList.push_back(ext);
+            }
+        }
 
-    float queuePriority = 1.0f;
-    VkDeviceQueueGlobalPriorityCreateInfoKHR global{VK_STRUCTURE_TYPE_DEVICE_QUEUE_GLOBAL_PRIORITY_CREATE_INFO_KHR};
-    global.globalPriority = VK_QUEUE_GLOBAL_PRIORITY_HIGH_KHR;
-    VkDeviceQueueCreateInfo queueInfo{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
-    queueInfo.pNext = priority ? &global : nullptr;
-    queueInfo.queueFamilyIndex = family;
-    queueInfo.queueCount = 1;
-    queueInfo.pQueuePriorities = &queuePriority;
-    VkDeviceCreateInfo deviceInfo{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
-    deviceInfo.pNext = &enable;
-    deviceInfo.queueCreateInfoCount = 1;
-    deviceInfo.pQueueCreateInfos = &queueInfo;
-    deviceInfo.enabledExtensionCount = (uint32_t) enabled.size();
-    deviceInfo.ppEnabledExtensionNames = enabled.data();
-    VkResult result = vkCreateDevice(physical, &deviceInfo, nullptr, &device);
-    if (result == VK_ERROR_NOT_PERMITTED_KHR && priority) {
-        // high priority is not for every app: the default, and the extension stays off
-        queueInfo.pNext = nullptr;
-        priority = false;
-        enabled.erase(std::remove(enabled.begin(), enabled.end(), VK_KHR_GLOBAL_PRIORITY_EXTENSION_NAME), enabled.end());
-        deviceInfo.enabledExtensionCount = (uint32_t) enabled.size();
-        deviceInfo.ppEnabledExtensionNames = enabled.data();
-        result = vkCreateDevice(physical, &deviceInfo, nullptr, &device);
+        VkPhysicalDeviceShaderFloat16Int8Features halfEnable{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES};
+        halfEnable.shaderFloat16 = VK_TRUE;
+        VkPhysicalDeviceSynchronization2Features sync2Enable{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES};
+        sync2Enable.synchronization2 = VK_TRUE;
+        VkPhysicalDeviceVulkan12Features v12Enable{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+        v12Enable.vulkanMemoryModel = VK_TRUE;
+        v12Enable.vulkanMemoryModelDeviceScope = lsfgCaps.features.vulkanMemoryModelDeviceScope ? VK_TRUE : VK_FALSE;
+        VkPhysicalDeviceVulkanMemoryModelFeaturesKHR mmEnable{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_MEMORY_MODEL_FEATURES_KHR};
+        mmEnable.vulkanMemoryModel = VK_TRUE;
+        mmEnable.vulkanMemoryModelDeviceScope = lsfgCaps.features.vulkanMemoryModelDeviceScope ? VK_TRUE : VK_FALSE;
+
+        VkPhysicalDeviceFeatures2 enable{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+        enable.features.shaderStorageImageExtendedFormats = VK_TRUE;
+        if (withLsfg) enable.features.shaderStorageImageWriteWithoutFormat = VK_TRUE;
+
+        void *chain = nullptr;
+        if (sync2) { sync2Enable.pNext = chain; chain = &sync2Enable; }
+        if (half) { halfEnable.pNext = chain; chain = &halfEnable; }
+        if (withLsfg) {
+            if (lsfgCaps.features.deviceApiVersion >= VK_API_VERSION_1_2) {
+                v12Enable.pNext = chain;
+                chain = &v12Enable;
+            } else {
+                mmEnable.pNext = chain;
+                chain = &mmEnable;
+            }
+        }
+        enable.pNext = chain;
+
+        float queuePriority = 1.0f;
+        VkDeviceQueueGlobalPriorityCreateInfoKHR global{VK_STRUCTURE_TYPE_DEVICE_QUEUE_GLOBAL_PRIORITY_CREATE_INFO_KHR};
+        global.globalPriority = VK_QUEUE_GLOBAL_PRIORITY_HIGH_KHR;
+        VkDeviceQueueCreateInfo queueInfo{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
+        queueInfo.pNext = usedPriority ? &global : nullptr;
+        queueInfo.queueFamilyIndex = family;
+        queueInfo.queueCount = 1;
+        queueInfo.pQueuePriorities = &queuePriority;
+        VkDeviceCreateInfo deviceInfo{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+        deviceInfo.pNext = &enable;
+        deviceInfo.queueCreateInfoCount = 1;
+        deviceInfo.pQueueCreateInfos = &queueInfo;
+        deviceInfo.enabledExtensionCount = (uint32_t) extList.size();
+        deviceInfo.ppEnabledExtensionNames = extList.data();
+        VkResult r = vkCreateDevice(physical, &deviceInfo, nullptr, &device);
+        if (r == VK_ERROR_NOT_PERMITTED_KHR && usedPriority) {
+            usedPriority = false;
+            queueInfo.pNext = nullptr;
+            extList.erase(std::remove(extList.begin(), extList.end(), VK_KHR_GLOBAL_PRIORITY_EXTENSION_NAME), extList.end());
+            deviceInfo.enabledExtensionCount = (uint32_t) extList.size();
+            deviceInfo.ppEnabledExtensionNames = extList.data();
+            r = vkCreateDevice(physical, &deviceInfo, nullptr, &device);
+        }
+        return r;
+    };
+
+    const bool wantLsfg = options.external && lsfgCaps.features.deviceGatesPass();
+    bool lsfgEnabled = false;
+    VkResult result = VK_ERROR_INITIALIZATION_FAILED;
+    if (wantLsfg) {
+        bool lsfgPriority = priority;
+        result = createDevice(true, lsfgPriority);
+        if (result == VK_SUCCESS) {
+            lsfgEnabled = true;
+            priority = lsfgPriority;
+        }
+    }
+    if (result != VK_SUCCESS) {
+        result = createDevice(false, priority);
     }
     if (result != VK_SUCCESS) { why = "the GPU driver refused to make a device"; close(); return false; }
     highPriority = priority;
     vkGetDeviceQueue(device, family, 0, &queue);
+    populateVkTableDevice(vk, instance, device);
+    lsfgCaps.featuresEnabled = lsfgEnabled;
+    lsfgCaps.probedFormat = VK_FORMAT_R8G8B8A8_UNORM;
+    lsfgCaps.storageOnSwapchainFormat = lsfg::probeStorageFormat(vk, physical, VK_FORMAT_R8G8B8A8_UNORM);
+    lsfgCaps.linearBlitOnSwapchainFormat = lsfg::probeLinearBlit(vk, physical, VK_FORMAT_R8G8B8A8_UNORM);
+    lsfg::explain(lsfgCaps);
     if (external) {
         getBufferProperties = (PFN_vkGetAndroidHardwareBufferPropertiesANDROID) vkGetDeviceProcAddr(device, "vkGetAndroidHardwareBufferPropertiesANDROID");
         if (!getBufferProperties) { why = "no hardware buffer properties entry point"; close(); return false; }
@@ -196,6 +255,8 @@ void FgDevice::close() {
     getBufferProperties = nullptr;
     importSemaphoreFd = nullptr;
     getSemaphoreFd = nullptr;
+    vk = VkTable{};
+    lsfgCaps = lsfg::Caps{};
 }
 
 }  // namespace orion

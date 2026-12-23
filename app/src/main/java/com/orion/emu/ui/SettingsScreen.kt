@@ -6,9 +6,16 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.Row
+import com.orion.emu.core.LosslessManager
 import com.orion.emu.core.StringUtils
 import com.orion.emu.library.OrionFolder
 import java.io.File
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Arrangement
@@ -81,13 +88,19 @@ fun SettingsScreen(model: LibraryViewModel, host: Host, landscape: Boolean, padd
     var sharing by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
     var reporting by remember { mutableStateOf(false) }
+    var losslessDialog by remember { mutableStateOf(false) }
+    var losslessBusy by remember { mutableStateOf(false) }
+    var losslessNote by remember { mutableStateOf<String?>(null) }
+    var losslessRevision by remember { mutableIntStateOf(0) }
     var logRevision by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var accent by remember { mutableStateOf(savedAccent(context)) }
     var look by remember { mutableStateOf(savedLook(context)) }
     var shizukuRunning by remember { mutableStateOf(false) }
     var shizukuGranted by remember { mutableStateOf(false) }
+    val losslessStatus = remember(losslessRevision) { LosslessManager.status(context) }
     val logs = remember(logRevision) { File(OrionFolder(context).path(), "logs").listFiles { file -> file.isFile }.orEmpty().toList() }
     val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty() }
 
@@ -155,6 +168,7 @@ fun SettingsScreen(model: LibraryViewModel, host: Host, landscape: Boolean, padd
                 )
                 SettingRow("Components", detail = "Wine, Direct3D, emulator and graphics packages", onClick = { model.open(Screen.Components) }, icon = Icons.Package)
                 SettingRow("Orion settings", detail = "Playing, mouse, presets, sound and files", onClick = { model.open(Screen.Preferences) }, icon = Icons.Sliders)
+                SettingRow("Frame Gen (Lossless.dll)", detail = losslessStatus.detail, onClick = { losslessNote = null; losslessDialog = true }, icon = Icons.Bolt)
                 SettingRow("Backup and restore", detail = "Keep your library and settings through a reinstall", onClick = { model.open(Screen.Backup) }, icon = Icons.Save)
             }
         }
@@ -313,6 +327,107 @@ fun SettingsScreen(model: LibraryViewModel, host: Host, landscape: Boolean, padd
         CREDITS.forEach { (name, text) -> SettingRow(name, detail = text, trailing = {}) }
         Note("The full notices are in the NOTICE file that comes with Orion's source.")
     }
+    if (losslessDialog) GlassDialog(
+        "LSFG Native · Lossless.dll",
+        onDismiss = { if (!losslessBusy) losslessDialog = false },
+        actions = {
+            ButtonRow {
+                if (!losslessBusy && (losslessStatus.dllInstalled || losslessStatus.cacheReady)) {
+                    GlassButton("Remove") {
+                        losslessBusy = true
+                        scope.launch {
+                            withContext(Dispatchers.IO) { LosslessManager.remove(context) }
+                            losslessRevision++
+                            losslessNote = "Removed Lossless.dll and cached shaders."
+                            losslessBusy = false
+                        }
+                    }
+                }
+                GlassButton("Done", enabled = !losslessBusy) { losslessDialog = false }
+            }
+        },
+    ) {
+        SettingRow(
+            "Status",
+            detail = losslessStatus.detail,
+            trailing = {
+                if (losslessBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            },
+        )
+        losslessNote?.let { note ->
+            Text(note, Modifier.padding(horizontal = 6.dp, vertical = 4.dp), color = InkSoft, style = MaterialTheme.typography.bodySmall)
+        }
+        SettingRow(
+            "Import Lossless.dll",
+            detail = "Pick Lossless.dll from your own copy of Lossless Scaling",
+            icon = Icons.Open,
+            onClick = {
+                if (!losslessBusy) {
+                    host.pickFile { uri ->
+                        losslessBusy = true
+                        losslessNote = "Validating and translating Lossless.dll…"
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { LosslessManager.importFromUri(context, uri) }
+                            losslessRevision++
+                            losslessNote = when (result) {
+                                is LosslessManager.ImportResult.Ready -> "Imported and compiled shaders (${result.variantName})."
+                                is LosslessManager.ImportResult.Error -> result.message
+                            }
+                            losslessBusy = false
+                        }
+                    }
+                }
+            },
+        )
+        if (losslessStatus.steamDllAvailable) {
+            SettingRow(
+                "Use copy from Orion Steam library",
+                detail = "Import Lossless.dll from your installed Lossless Scaling",
+                icon = Icons.Steam,
+                onClick = {
+                    if (!losslessBusy) {
+                        val steamDll = LosslessManager.findSteamDll(context)
+                        if (steamDll != null) {
+                            losslessBusy = true
+                            losslessNote = "Translating Lossless.dll from Steam…"
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) { LosslessManager.importFromFile(context, steamDll) }
+                                losslessRevision++
+                                losslessNote = when (result) {
+                                    is LosslessManager.ImportResult.Ready -> "Imported from Steam (${result.variantName})."
+                                    is LosslessManager.ImportResult.Error -> result.message
+                                }
+                                losslessBusy = false
+                            }
+                        }
+                    }
+                },
+            )
+        }
+        if (losslessStatus.dllInstalled && !losslessStatus.cacheReady) {
+            SettingRow(
+                "Rebuild shader cache",
+                detail = "Re-translate Lossless.dll compute shaders",
+                icon = Icons.Sync,
+                onClick = {
+                    if (!losslessBusy) {
+                        losslessBusy = true
+                        losslessNote = "Translating Lossless.dll shaders…"
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { LosslessManager.rebuildCache(context) }
+                            losslessRevision++
+                            losslessNote = when (result) {
+                                is LosslessManager.ImportResult.Ready -> "Shader cache ready (${result.variantName})."
+                                is LosslessManager.ImportResult.Error -> result.message
+                            }
+                            losslessBusy = false
+                        }
+                    }
+                },
+            )
+        }
+        Note("Only LSFG Native needs Lossless.dll. Orion FG, WFG and Win-FG Native run out of the box without any external DLL.")
+    }
 }
 
 /** What leaves the phone, and what stays on it. Every line here has to stay true to the code: change both together. */
@@ -359,6 +474,7 @@ private val CREDITS = listOf(
     "Adreno driver downloads" to "Published by The412Banner, StevenMXZ, whitebelyash, WinNative, Weab-chan and faux123",
     "nGlide" to "3dfx Glide for older games · freeware by Zeus Software",
     "Orion FG, built on ZeroFG" to "Frame generation: the frames between the game's own · ZeroFG by hy300leosquizz and contributors · Apache-2.0 or GPL-2.0-or-later, used under Apache-2.0; changed for Orion (Orion FG: half-precision shaders, cost tiers and pacing for Mali and Adreno)",
+    "LSFG Native, WFG & Win-FG Native (Bannerlator)" to "Additional frame-generation engines ported from The412Banner/Bannerlator: LSFG Native (GPL-3.0-or-later, lsfg-vk & Eden Emulator Project, DXVK DXBC translator under zlib; uses user's own Lossless.dll), WFG (MIT, qwertypower / DEVAR Entertainment LLC, based on OpenCV DISOpticalFlow), Win-FG Native (MIT / AMD FidelityFX Optical Flow)",
     "Snapdragon GSR and AMD FSR" to "Screen upscaling and sharpening · BSD-3-Clause and MIT",
     "PulseAudio and Oboe" to "Sound · LGPL-2.1 or later and Apache-2.0",
     "SONiVOX EAS wavetable" to "MIDI instruments, © 1993 Sonic Network, Inc. · CC BY 3.0",

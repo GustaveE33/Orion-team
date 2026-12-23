@@ -1,3 +1,8 @@
+## 1.0.0-beta.5
+- Package ID: changed Android applicationId to com.orion.mod so this build can be installed alongside com.orion.emu
+- Frame Gen: added Bannerlator's LSFG Native, WFG and Win-FG Native alongside Orion FG in the in-game Graphics → Frame Gen menu
+- Settings & controls: added Display Sync selector, Processor Box64EC / Force SSBS toggles and Game Direct Controller settings
+
 ## 1.0.0-beta.4
 - Languages: Orion now speaks Russian, German, Chinese, Japanese, Arabic, Persian, Brazilian Portuguese, Spanish and Indonesian as well as English; choose one in Orion's settings (it follows your phone by default). Arabic and Persian read right to left. These are first translations, so tell us where a phrase sounds wrong
 - Languages: long translated texts shrink or take another line instead of being cut off, and last played, times and counts read as whole sentences in every language
