@@ -187,9 +187,6 @@ fun ComponentsScreen(model: LibraryViewModel, host: Host) {
                             }
                         }
                     }
-                    if (found.bundled.isNotEmpty()) item(key = "bundled") {
-                        SettingsGroup("Comes with Orion", wide) { found.bundled.forEach { SettingRow(it, icon = Icons.Cube, mark = bundledMark(kind, it)) } }
-                    }
                     item(key = "from") {
                         SettingsGroup(null, wide) {
                             SettingRow("Download from", value = model.packageSource.title, icon = Icons.Globe, onClick = { choosingSource = true })
@@ -238,7 +235,6 @@ fun ComponentsScreen(model: LibraryViewModel, host: Host) {
                             }
                         }
                     }
-                    if (found.bundled.isNotEmpty()) item(key = "bundled") { SettingsGroup("Comes with Orion", wide) { found.bundled.forEach { SettingRow(BundledTurnip.title(it), detail = BundledTurnip.about(it), icon = Icons.Check) } } }
                     item(key = "from") {
                         SettingsGroup(null, wide) {
                             SettingRow("Download from", value = model.driverSource?.title.orEmpty(), icon = Icons.Globe, onClick = { choosingDrivers = true })
