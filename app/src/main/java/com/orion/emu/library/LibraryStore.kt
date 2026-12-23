@@ -104,10 +104,18 @@ class LibraryStore(private val root: File) {
      */
     fun apply(id: String, match: ArtFinder.Match, download: (List<String>, File) -> Boolean = ArtFinder::download): Boolean {
         val wanted = mapOf(Art.COVER to match.covers, Art.WIDE to match.wides, Art.HERO to match.heroes, Art.LOGO to match.logos)
-        val fresh = wanted.mapValues { (kind, urls) ->
-            val next = File(dir(id), kind.name.lowercase() + ".new")
-            next.delete()
-            next.takeIf { urls.isNotEmpty() && download(urls, next) }
+        // the four pictures come at once, so a game takes as long as its slowest one and not all of them added up
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(wanted.size)
+        val fresh = try {
+            wanted.map { (kind, urls) ->
+                kind to pool.submit(java.util.concurrent.Callable<File?> {
+                    val next = File(dir(id), kind.name.lowercase() + ".new")
+                    next.delete()
+                    next.takeIf { urls.isNotEmpty() && download(urls, next) }
+                })
+            }.associate { (kind, result) -> kind to result.get() }
+        } finally {
+            pool.shutdown()
         }
         if (fresh[Art.COVER] == null && fresh[Art.WIDE] == null) {
             fresh.values.forEach { it?.delete() }

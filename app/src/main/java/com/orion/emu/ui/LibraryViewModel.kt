@@ -906,12 +906,15 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private val tried = HashSet<String>()
     private val renewed = HashSet<String>()
     private val repainted = HashSet<String>()
-    private var lookups: Job? = null
+    private var artWorkers = 0
+    private val ART_AT_ONCE = 6
     private var readingStores: kotlinx.coroutines.Job? = null
     private val lastStoreRead = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val sizeAsked = HashSet<String>()
-    private val sizeTurn = kotlinx.coroutines.sync.Semaphore(1)
+    private val sizeTurn = kotlinx.coroutines.sync.Semaphore(4)
     private val wantedArt = LinkedHashSet<String>()
+    /** Tiles the grid is showing now, filled and emptied by the tiles themselves. */
+    private val onScreen = LinkedHashSet<String>()
     private val saveModels = HashMap<String, SaveModel>()
     private val clouds = HashMap<String, CloudModel>()
     private val writing = Mutex()
@@ -1149,12 +1152,28 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /** What a tile on screen wants: the game's size if the store has not been asked, and its pictures sooner than the rest. */
-    fun wantSize(game: Game) {
+    fun wantSize(game: Game) = askSize(game, now = false)
+
+    /** The game whose page is open: its pictures and size do not wait in any line. */
+    fun visit(game: Game) {
+        askSize(game, now = true)
+        if (padTo > 0 || game.id in tried || game.id in fetching || !library.needsArt(game)) return
+        viewModelScope.launch { lookUpArt(game) }
+    }
+
+    private fun askSize(game: Game, now: Boolean) {
         val own = owned[game.id] ?: return
         if (own.store == Store.STEAM) return
-        if (game.id in storeSizes || !sizeAsked.add(game.id) || !library.online()) return
+        if (game.id in storeSizes || !library.online() || (!sizeAsked.add(game.id) && !now)) return
         viewModelScope.launch {
-            sizeTurn.withPermit {
+            if (!now) sizeTurn.acquire()
+            try {
+                if (game.id in storeSizes) return@launch
+                // scrolled past while waiting: leave the turn to what is on screen, and ask again when it comes back
+                if (!now && game.id !in onScreen) {
+                    sizeAsked.remove(game.id)
+                    return@launch
+                }
                 val app = getApplication<android.app.Application>()
                 val disk = withContext(Dispatchers.IO) {
                     runCatching {
@@ -1170,6 +1189,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 }
                 // a failed look is asked again when the tile comes on screen again, or the connection returns
                 if (disk != null) storeSizes = storeSizes + (game.id to disk) else sizeAsked.remove(game.id)
+            } finally {
+                if (!now) sizeTurn.release()
             }
         }
     }
@@ -1181,28 +1202,58 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         lookUpMissing()
     }
 
+    fun shown(game: Game) {
+        onScreen.add(game.id)
+        if (library.needsArt(game)) lookUpMissing()
+    }
+
+    fun gone(game: Game) {
+        onScreen.remove(game.id)
+    }
+
+    /** What is on screen goes first, then tiles passed by; a game that is not installed waits until it has been seen. */
+    private fun nextArt(): Game? {
+        fun open(g: Game) = g.id !in tried && g.id !in fetching && library.needsArt(g)
+        val all = games.orEmpty()
+        fun first(ids: Iterable<String>) = ids.firstNotNullOfOrNull { id -> all.firstOrNull { it.id == id && open(it) } }
+        return first(onScreen) ?: first(wantedArt.reversed()) ?: all.firstOrNull { it.pending == null && open(it) }
+    }
+
+    private suspend fun lookUpArt(next: Game) {
+        tried.add(next.id)
+        wantedArt.remove(next.id)
+        // the store's own tall picture shows first; finding the full set of art takes longer
+        if (next.pending != null) owned[next.id]?.let { fetch(next.id) { library.quickCover(it) } }
+        fetch(next.id) {
+            if (next.pending != null) owned[next.id]?.let { library.lookUpOwned(it) } else library.lookUp(next.id, next.program!!)
+        }
+    }
+
     private fun lookUpMissing() {
         // a padded debug list holds copies that are not real games
-        if (padTo > 0 || lookups?.isActive == true) return
-        lookups = viewModelScope.launch {
-            while (true) {
-                fun open(g: Game) = g.id !in tried && g.id !in fetching && library.needsArt(g)
-                // a game that is not installed waits until its tile is on screen; the installed ones are looked for at once
-                val next = games?.firstOrNull { it.id in wantedArt && open(it) } ?: games?.firstOrNull { it.pending == null && open(it) } ?: break
-                tried.add(next.id)
-                wantedArt.remove(next.id)
-                fetch(next.id) {
-                    if (next.pending != null) owned[next.id]?.let { library.lookUpOwned(it) } else library.lookUp(next.id, next.program!!)
+        if (padTo > 0) return
+        while (artWorkers < ART_AT_ONCE && nextArt() != null) {
+            artWorkers++
+            viewModelScope.launch {
+                try {
+                    while (true) lookUpArt(nextArt() ?: break)
+                } finally {
+                    artWorkers--
                 }
+                if (artWorkers == 0) renewArt()
             }
-            for (game in games.orEmpty().filter { library.oldTrailer(it) && renewed.add(it.id) }) {
-                withContext(Dispatchers.IO) { runCatching { library.renewTrailer(game.id) } }
-                reload()
-            }
-            for (game in games.orEmpty().filter { library.unseenHero(it) && repainted.add(it.id) }) {
-                withContext(Dispatchers.IO) { runCatching { library.renewHero(game.id) } }
-                reload()
-            }
+        }
+        if (artWorkers == 0) viewModelScope.launch { renewArt() }
+    }
+
+    private suspend fun renewArt() {
+        for (game in games.orEmpty().filter { library.oldTrailer(it) && renewed.add(it.id) }) {
+            withContext(Dispatchers.IO) { runCatching { library.renewTrailer(game.id) } }
+            reload()
+        }
+        for (game in games.orEmpty().filter { library.unseenHero(it) && repainted.add(it.id) }) {
+            withContext(Dispatchers.IO) { runCatching { library.renewHero(game.id) } }
+            reload()
         }
     }
 

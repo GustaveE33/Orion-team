@@ -136,6 +136,8 @@ fun GameScreen(model: LibraryViewModel, host: Host, id: String, landscape: Boole
     }
 
     val settings by produceState(model.facts(game.id)?.settings, game.id, model.revision) { value = if (game.pending != null) null else withContext(Dispatchers.IO) { model.library.settings(game) } }
+    // this page's pictures and size go ahead of the rest of the library
+    LaunchedEffect(game.id) { model.visit(game) }
     var installing by remember { mutableStateOf(false) }
     // a YouTube video is only ever shown in YouTube's own player, never behind the title
     val youTube = VideoLink.youTubeId(game.info.trailer)

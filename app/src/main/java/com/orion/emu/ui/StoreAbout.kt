@@ -43,13 +43,19 @@ private fun plain(html: String) = Html.fromHtml(html, Html.FROM_HTML_MODE_COMPAC
     .filter { it.isNotEmpty() && it != "Minimum:" && it != "Recommended:" }
     .joinToString("\n")
 
-private fun load(id: String): About {
-    val link = URL("https://store.steampowered.com/api/appdetails?appids=$id&l=english")
-    val connection = link.openConnection() as HttpURLConnection
-    connection.connectTimeout = 8000
-    connection.readTimeout = 8000
-    val body = try { connection.inputStream.bufferedReader().use { it.readText() } } finally { connection.disconnect() }
+private fun load(id: String, folder: java.io.File): About {
+    // the store's answer is kept on the phone for a week, so a page seen before fills at once
+    val saved = java.io.File(folder, "about-$id.json")
+    val fresh = saved.isFile && System.currentTimeMillis() - saved.lastModified() < 7 * 86_400_000L
+    val body = if (fresh) saved.readText() else {
+        val link = URL("https://store.steampowered.com/api/appdetails?appids=$id&l=english")
+        val connection = link.openConnection() as HttpURLConnection
+        connection.connectTimeout = 8000
+        connection.readTimeout = 8000
+        try { connection.inputStream.bufferedReader().use { it.readText() } } finally { connection.disconnect() }
+    }
     val data = JSONObject(body).getJSONObject(id).getJSONObject("data")
+    if (!fresh) runCatching { saved.writeText(body) }
     val pc = data.optJSONObject("pc_requirements")
     val shots = data.optJSONArray("screenshots")
     return About(
@@ -68,12 +74,13 @@ private fun load(id: String): About {
 fun StoreAbout(model: LibraryViewModel, game: Game) {
     val id = game.info.steamId ?: return
     if (!model.library.onlineArt) return
+    val folder = androidx.compose.ui.platform.LocalContext.current.cacheDir
     var loading by remember(id) { mutableStateOf(cache[id] == null) }
     var failed by remember(id) { mutableStateOf(false) }
     val about by produceState(cache[id], id) {
         if (value == null) {
             try {
-                value = withContext(Dispatchers.IO) { load(id) }.also { cache[id] = it }
+                value = withContext(Dispatchers.IO) { load(id, folder) }.also { cache[id] = it }
             } catch (error: IOException) {
                 Log.w("StoreAbout", "Could not load Steam details for $id", error)
                 failed = true

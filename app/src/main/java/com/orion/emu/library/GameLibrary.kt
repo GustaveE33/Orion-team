@@ -266,6 +266,17 @@ class GameLibrary(context: Context) {
         }
     }
 
+    /** Only the store's tall picture, so that a tile has a face while the rest is being looked for. */
+    fun quickCover(owned: OwnedGame): Boolean {
+        val target = store.artFile(owned.id, LibraryStore.Art.COVER)
+        if (store.art(owned.id, LibraryStore.Art.COVER) != null || !online()) return false
+        target.parentFile?.mkdirs()
+        val next = File(target.path + ".new")
+        next.delete()
+        val urls = listOfNotNull(owned.tall, owned.wide)
+        return (urls.isNotEmpty() && ArtFinder.download(urls, next) && next.renameTo(target)).also { if (!it) next.delete() }
+    }
+
     /**
      * Finds the pictures, the trailer and the facts of a game that is not installed, by its title (a GOG game by its number). When no source
      * knows it, the store's own pictures are used. Returns whether anything was found.
@@ -286,6 +297,8 @@ class GameLibrary(context: Context) {
         val fallback = mapOf(LibraryStore.Art.COVER to listOfNotNull(owned.tall, owned.wide), LibraryStore.Art.WIDE to listOfNotNull(owned.wide))
         var got = false
         for ((kind, urls) in fallback) {
+            // a cover that quickCover brought counts as found
+            if (store.art(id, kind) != null) got = true
             if (urls.isEmpty() || store.art(id, kind) != null || !online()) continue
             val next = File(store.artFile(id, kind).path + ".new")
             next.delete()
