@@ -1456,7 +1456,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
                 cachePath = cache.getAbsolutePath();
             } else if (frameGen.getEnabled() && !lsfgResolveRunning) {
                 lsfgResolveRunning = true;
-                Executors.newSingleThreadExecutor().execute(() -> {
+                new Thread(() -> {
                     String built = "";
                     try {
                         built = LosslessManager.resolveReadyCachePath(this);
@@ -1471,7 +1471,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
                             }
                         });
                     }
-                });
+                }, "lsfg-cache").start();
             }
         }
         pushFrameGen(cachePath);

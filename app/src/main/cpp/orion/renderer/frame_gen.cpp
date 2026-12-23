@@ -26,6 +26,8 @@ bool hasEglExtension(EGLDisplay display, const char *name) {
 
 }  // namespace
 
+FrameGen::FrameGen() = default;
+
 FrameGen::~FrameGen() {
     destroy();
 }

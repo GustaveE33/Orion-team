@@ -42,6 +42,7 @@ class FrameGen {
             std::string lsfgCachePath;
         };
 
+        FrameGen();
         ~FrameGen();
 
         // Gets everything ready for a scene of this size (the first call opens Vulkan). False when this phone cannot do it: why() says.

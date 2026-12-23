@@ -11,15 +11,14 @@ add_subdirectory(thirdparty/dxbc)
 # WFG (MIT): Vulkan compute Dense Inverse Search frame generator (from Bannerlator)
 add_library(wfg STATIC
         wfg/vkr_dis.c
-        wfg/wfg_engine.cpp
 )
 target_include_directories(wfg PRIVATE wfg wfg/gen)
-target_compile_features(wfg PUBLIC cxx_std_20)
 target_compile_options(wfg PRIVATE -O2 -fvisibility=hidden -Wno-unused-parameter)
-target_link_libraries(wfg PRIVATE log)
+target_link_libraries(wfg PRIVATE log m)
 
-# Win-FG Native (MIT) + LSFG Native (GPL-3.0-or-later) frame generators (from Bannerlator)
+# Win-FG Native (MIT) + LSFG Native (GPL-3.0-or-later) + WFG wrapper (C++17, matching dxbc/Bannerlator)
 add_library(ext_fg STATIC
+        wfg/wfg_engine.cpp
         winfg/framegen.cpp
         winfg/winfg_engine.cpp
         winfg/winfg_vkd.cpp
@@ -40,10 +39,10 @@ add_library(ext_fg STATIC
         lsfg/lsfg_shaders.cpp
         lsfg/lsfg_vkd.cpp
 )
-target_include_directories(ext_fg PRIVATE winfg lsfg)
-target_compile_features(ext_fg PUBLIC cxx_std_20)
+target_include_directories(ext_fg PRIVATE wfg winfg lsfg)
+target_compile_features(ext_fg PRIVATE cxx_std_17)
 target_compile_options(ext_fg PRIVATE -O2 -fvisibility=hidden)
-target_link_libraries(ext_fg PUBLIC dxbc PRIVATE android log dl)
+target_link_libraries(ext_fg PUBLIC dxbc wfg PRIVATE android log dl atomic)
 
 # ZeroFG: the Vulkan compute frame generator (Apache-2.0 OR GPL-2.0-or-later), with Orion's changes for Vulkan 1.1 drivers
 # (see zerofg/ATTRIBUTION.md and docs/framegen). Its shaders are the SPIR-V 1.3 set in zerofg/shaders/prebuilt/rc3.
@@ -107,10 +106,11 @@ target_link_libraries(orion
         adrenotools
         vulkan
         zerofg
+        ext_fg
         dxbc
         wfg
-        ext_fg
         dl
+        atomic
 )
 
 # Fake evdev devices for controller emulation (loaded via LD_PRELOAD into the guest)

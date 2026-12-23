@@ -261,17 +261,19 @@ fun SettingsScreen(model: LibraryViewModel, host: Host, landscape: Boolean, padd
                 icon = Icons.Steam,
                 onClick = {
                     if (!losslessBusy) {
-                        val steamDll = LosslessManager.findSteamDll(context) ?: return@SettingRow
-                        losslessBusy = true
-                        losslessNote = "Translating Lossless.dll from Steam…"
-                        scope.launch {
-                            val result = withContext(Dispatchers.IO) { LosslessManager.importFromFile(context, steamDll) }
-                            losslessRevision++
-                            losslessNote = when (result) {
-                                is LosslessManager.ImportResult.Ready -> "Imported from Steam (${result.variantName})."
-                                is LosslessManager.ImportResult.Error -> result.message
+                        val steamDll = LosslessManager.findSteamDll(context)
+                        if (steamDll != null) {
+                            losslessBusy = true
+                            losslessNote = "Translating Lossless.dll from Steam…"
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) { LosslessManager.importFromFile(context, steamDll) }
+                                losslessRevision++
+                                losslessNote = when (result) {
+                                    is LosslessManager.ImportResult.Ready -> "Imported from Steam (${result.variantName})."
+                                    is LosslessManager.ImportResult.Error -> result.message
+                                }
+                                losslessBusy = false
                             }
-                            losslessBusy = false
                         }
                     }
                 },
