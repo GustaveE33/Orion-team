@@ -112,6 +112,7 @@ import com.orion.emu.xenvironment.components.ALSAComponent;
 import com.orion.emu.xenvironment.components.GuestProgramLauncherComponent;
 import com.orion.emu.xenvironment.components.MicrophoneComponent;
 import com.orion.emu.xenvironment.components.PulseAudioComponent;
+import com.orion.emu.library.DirectAudioSupport;
 import com.orion.emu.xenvironment.components.SysVSharedMemoryComponent;
 import com.orion.emu.xenvironment.components.XServerComponent;
 import com.orion.emu.xserver.Pointer;
@@ -1206,6 +1207,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
             if (!own("orionTouchMouse").isEmpty()) xServer.setMouseDisabled(!own("orionTouchMouse").equals("1"));
             if (!own("orionButtons").isEmpty()) setButtonsShown(own("orionButtons").equals("1"));
             if (!own("orionHaptics").isEmpty()) inputControlsView.setHapticsOverride(own("orionHaptics").equals("1"));
+            if (!own("orionTouchPerformance").isEmpty()) inputControlsView.setPerformanceMode(own("orionTouchPerformance").equals("1"));
             if (winHandler != null) winHandler.setPhoneRumble(phoneRumble());
             try {
                 if (!own("orionMouseSpeed").isEmpty()) mouseSpeed = Float.parseFloat(own("orionMouseSpeed"));
@@ -1269,7 +1271,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
         return new Controls(profiles, current != null ? current.id : null, inputControlsView.isShowTouchscreenControls(),
                 autoHideControls(), ownFlag("orionHaptics", preferences.getBoolean("touchscreen_haptics_enabled", false)),
                 inputControlsView.isDynamicJoysticks(), !xServer.isMouseDisabled(), xServer.isRelativeMouseMovement(), menuByController(),
-                preferences.getBoolean("hide_touch_with_external_input", true), mouseSpeed, phoneRumble());
+                preferences.getBoolean("hide_touch_with_external_input", true), mouseSpeed, phoneRumble(), inputControlsView.isPerformanceMode());
     }
 
     @Override
@@ -1338,6 +1340,13 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
     public void setHaptics(boolean on) {
         inputControlsView.setHapticsOverride(on);
         if (!keep("orionHaptics", on ? "1" : "0")) preferences.edit().putBoolean("touchscreen_haptics_enabled", on).apply();
+    }
+
+    @Override
+    public void setPerformanceMode(boolean on) {
+        inputControlsView.setPerformanceMode(on);
+        if (!keep("orionTouchPerformance", on ? "1" : "0"))
+            preferences.edit().putBoolean("touch_controls_performance_mode", on).apply();
     }
 
     @Override
@@ -1851,6 +1860,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
             envVars.putAll(overrideEnvVars);
             overrideEnvVars.clear(); // Clear overrideEnvVars as per smali logic
         }
+        if (getIntent().getBooleanExtra("mic_off", false)) envVars.put("BANNER_AUDIO_DIRECT_MIC", "0");
 
         // Create our overall XEnvironment with various components
         environment = new XEnvironment(this, imageFs);
@@ -1868,6 +1878,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
         );
 
         // Audio driver logic
+        if (audioDriver.equals("directaudio") &&
+                (!DirectAudioSupport.isSupported(this, container.getWineVersion()) ||
+                        !DirectAudioSupport.installDriver(this, container.getWineVersion()))) {
+            Log.w("XServerDisplayActivity", "DirectAudio is unavailable for this Wine layer; falling back to PulseAudio");
+            audioDriver = "pulseaudio";
+        }
         if (audioDriver.equals("alsa")) {
             environment.addComponent(new ALSAComponent(this, imageFs));
         } else if (audioDriver.equals("pulseaudio")) {
@@ -2660,6 +2676,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
                 }
                 else if (audioDriver.equals("pulseaudio")) {
                     registryEditor.setStringValue("Software\\Wine\\Drivers", "Audio", "pulse");
+                }
+                else if (audioDriver.equals("directaudio")) {
+                    registryEditor.setStringValue("Software\\Wine\\Drivers", "Audio", "directaudio");
                 }
             }
             container.putExtra("audioDriver", audioDriver);

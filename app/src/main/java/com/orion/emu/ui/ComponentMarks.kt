@@ -32,6 +32,7 @@ enum class Mark(@DrawableRes val picture: Int, val logo: Boolean) {
     BOX64(R.drawable.component_box64, true),
     WOWBOX64(R.drawable.component_wowbox64, false),
     FEX(R.drawable.component_fex, true),
+    SHIZUKU(R.drawable.ic_shizuku, false),
 }
 
 /** The mark of a Wine choice, by its name. */
@@ -52,7 +53,7 @@ fun markOf(type: ContentType): Mark? = when (type) {
 /** The mark in the small square an icon sits in. */
 @Composable
 fun MarkTile(mark: Mark, modifier: Modifier = Modifier, size: Dp = 32.dp, lit: Boolean = false) {
-    Box(modifier.size(size).clip(RoundedCornerShape(size * 0.31f)).background(if (lit) Color(0x38FFAD66) else Color(0x14FFFFFF)), contentAlignment = Alignment.Center) {
+    Box(modifier.size(size).clip(RoundedCornerShape(size * 0.31f)).background(if (lit) Amber.copy(alpha = 0.22f) else Color(0x14FFFFFF)), contentAlignment = Alignment.Center) {
         val picture = painterResource(mark.picture)
         if (mark.logo) Image(picture, null, Modifier.fillMaxSize().padding(size * 0.07f))
         else Icon(picture, null, Modifier.size(size * 0.62f), tint = if (lit) Amber else InkSoft)

@@ -1,5 +1,6 @@
 package com.orion.emu.ui
 
+import android.content.Context
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -109,6 +110,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -122,27 +124,127 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.preference.PreferenceManager
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeChild
+import com.orion.emu.widget.GlassPainter
 
-/** True black: the screen's pixels are off wherever nothing is. */
-val Night = Color(0xFF000000)
-val Amber = Color(0xFFFFAD66)
-val AmberLight = Color(0xFFFFD093)
-val AmberDeep = Color(0xFFFF9747)
-val OnAmber = Color(0xFF241204)
-val Ink = Color(0xFFF5F5F7)
-val InkSoft = Color(0xADEBEBF0)
-val InkFaint = Color(0x75EBEBF0)
+/** Orion uses true black; Expressive uses a dark canvas tinted by the selected accent. */
+val Night: Color get() = if (isM3Expressive) ExpressiveCanvas else Color(0xFF000000)
+const val ORION_ACCENT_PREFERENCE = "orion_accent_color"
+const val ORION_LOOK_PREFERENCE = "orion_look"
+
+enum class OrionAccent(
+    val key: String,
+    val title: String,
+    val description: String,
+    val primary: Color,
+    val light: Color,
+    val deep: Color,
+    val onAccent: Color,
+) {
+    ORANGE("orange", "Orange", "Orion's original accent", Color(0xFFFFAD66), Color(0xFFFFD093), Color(0xFFFF9747), Color(0xFF241204)),
+    CYAN("cyan", "Cyan", "A cool cyan accent", Color(0xFF67E8F9), Color(0xFFA5F3FC), Color(0xFF22D3EE), Color(0xFF083344)),
+    GREEN("green", "Green", "A deep green accent", Color(0xFF39702F), Color(0xFF4B833F), Color(0xFF285623), Color(0xFFF5FFF2)),
+    PINK("pink", "Pink", "A soft pink accent", Color(0xFFE085AF), Color(0xFFF2B3CE), Color(0xFFC65D8B), Color(0xFF250D1B)),
+    YELLOW("yellow", "Yellow", "A bright yellow accent", Color(0xFFFDE047), Color(0xFFFEF08A), Color(0xFFEAB308), Color(0xFF332900)),
+    PURPLE("purple", "Purple", "A vivid purple accent", Color(0xFFBF21EB), Color(0xFFB02AD0), Color(0xFF8F17AD), Color.White),
+    DARK_BLUE("dark_blue", "Dark Blue", "A deep blue accent", Color(0xFF4F6BCE), Color(0xFF8298EA), Color(0xFF3A51AE), Color.White);
+
+    companion object {
+        fun fromKey(key: String?): OrionAccent = entries.firstOrNull { it.key == key } ?: ORANGE
+    }
+}
+
+enum class OrionLook(val key: String, val title: String, val description: String) {
+    ORION("orion", "Orion", "Orion's original look"),
+    M3_EXPRESSIVE("m3_expressive", "Minimal", "A clean, solid look matched to your selected color");
+
+    companion object {
+        fun fromKey(key: String?): OrionLook = entries.firstOrNull { it.key == key } ?: ORION
+    }
+}
+
+private val activeAccent = mutableStateOf(OrionAccent.ORANGE)
+private val activeLook = mutableStateOf(OrionLook.ORION)
+private val isM3Expressive get() = activeLook.value == OrionLook.M3_EXPRESSIVE
+private val SurfaceBase = Color(0xFF101116)
+private val SurfaceLowBase = Color(0xFF191A20)
+private val SurfaceHighBase = Color(0xFF25262D)
+
+private fun tonalSurface(base: Color, source: Color, amount: Float) = Color(
+    red = base.red * (1f - amount) + source.red * amount,
+    green = base.green * (1f - amount) + source.green * amount,
+    blue = base.blue * (1f - amount) + source.blue * amount,
+    alpha = 1f,
+)
+
+private val ExpressiveCanvas get() = tonalSurface(SurfaceBase, Amber, 0.07f)
+private val ExpressiveSurface get() = tonalSurface(SurfaceLowBase, Amber, 0.12f)
+private val ExpressiveSurfaceRaised get() = tonalSurface(SurfaceHighBase, AmberLight, 0.16f)
+
+val Amber get() = activeAccent.value.primary
+val AmberLight get() = activeAccent.value.light
+val AmberDeep get() = activeAccent.value.deep
+val OnAmber get() = activeAccent.value.onAccent
+private val ExpressiveSecondary get() = AmberLight
+private val ExpressiveTertiary get() = AmberDeep
+
+fun savedAccent(context: Context): OrionAccent = OrionAccent.fromKey(
+    PreferenceManager.getDefaultSharedPreferences(context).getString(ORION_ACCENT_PREFERENCE, null),
+)
+
+fun savedLook(context: Context): OrionLook = OrionLook.fromKey(
+    PreferenceManager.getDefaultSharedPreferences(context).getString(ORION_LOOK_PREFERENCE, null),
+)
+
+fun initializeAccent(context: Context) {
+    activeAccent.value = savedAccent(context)
+    syncCustomControlTheme()
+}
+
+fun initializeLook(context: Context) {
+    activeLook.value = savedLook(context)
+    syncCustomControlTheme()
+}
+
+fun chooseAccent(context: Context, accent: OrionAccent) {
+    activeAccent.value = accent
+    syncCustomControlTheme()
+    PreferenceManager.getDefaultSharedPreferences(context).edit()
+        .putString(ORION_ACCENT_PREFERENCE, accent.key)
+        .apply()
+}
+
+fun chooseLook(context: Context, look: OrionLook) {
+    activeLook.value = look
+    syncCustomControlTheme()
+    PreferenceManager.getDefaultSharedPreferences(context).edit()
+        .putString(ORION_LOOK_PREFERENCE, look.key)
+        .apply()
+}
+
+private fun syncCustomControlTheme() {
+    GlassPainter.setExpressiveTheme(
+        isM3Expressive,
+        Amber.toArgb(),
+        AmberLight.toArgb(),
+        ExpressiveSurface.toArgb(),
+    )
+}
+
+val Ink: Color get() = if (isM3Expressive) Color(0xFFF1EFF7) else Color(0xFFF5F5F7)
+val InkSoft: Color get() = if (isM3Expressive) Color(0xFFC9C5D0) else Color(0xADEBEBF0)
+val InkFaint: Color get() = if (isM3Expressive) Color(0xFFA5A1AD) else Color(0x75EBEBF0)
 val Danger = Color(0xFFFF7B72)
 
-val AccentBrush = Brush.verticalGradient(listOf(AmberLight, AmberDeep))
+val AccentBrush get() = if (isM3Expressive) SolidColor(Amber) else Brush.verticalGradient(listOf(AmberLight, AmberDeep))
 /** Solid sheets: dialogs, the add panel, messages. */
-val SheetFill = Color(0xFF121214)
+val SheetFill: Color get() = if (isM3Expressive) ExpressiveCanvas else Color(0xFF121214)
 /** The in-game menu's glass: 62 % of its dark backing. */
 private val ThinFill = Color(0x9E101218)
 private val GlassFill = Brush.verticalGradient(listOf(Color(0x1AFFFFFF), Color(0x0CFFFFFF)))
@@ -170,37 +272,73 @@ private fun inter(assets: AssetManager): Typography {
 fun OrionTheme(content: @Composable () -> Unit) {
     val assets = LocalContext.current.assets
     val base = remember { inter(assets) }
+    val expressive = isM3Expressive
+    val colors = if (expressive) {
+        darkColorScheme(
+            primary = Amber, onPrimary = OnAmber,
+            primaryContainer = tonalSurface(SurfaceHighBase, Amber, 0.36f), onPrimaryContainer = Ink,
+            secondary = ExpressiveSecondary, onSecondary = OnAmber,
+            secondaryContainer = tonalSurface(SurfaceHighBase, ExpressiveSecondary, 0.24f), onSecondaryContainer = Ink,
+            tertiary = ExpressiveTertiary, onTertiary = OnAmber,
+            tertiaryContainer = tonalSurface(SurfaceHighBase, ExpressiveTertiary, 0.20f), onTertiaryContainer = Ink,
+            background = ExpressiveCanvas, onBackground = Ink, surface = ExpressiveCanvas, onSurface = Ink,
+            surfaceVariant = ExpressiveSurfaceRaised, onSurfaceVariant = InkSoft,
+            outline = tonalSurface(SurfaceHighBase, AmberLight, 0.6f),
+            outlineVariant = tonalSurface(SurfaceHighBase, AmberLight, 0.23f),
+        )
+    } else {
+        darkColorScheme(
+            primary = Amber, onPrimary = OnAmber, primaryContainer = AmberDeep, onPrimaryContainer = OnAmber,
+            secondary = AmberLight, onSecondary = OnAmber, secondaryContainer = AmberDeep, onSecondaryContainer = OnAmber,
+            tertiary = AmberDeep, onTertiary = OnAmber, tertiaryContainer = Amber, onTertiaryContainer = OnAmber,
+            background = Night, onBackground = Ink, surface = Night, onSurface = Ink,
+        )
+    }
+    val standardTypography = base.copy(
+        displaySmall = base.displaySmall.copy(fontWeight = FontWeight.Bold, letterSpacing = if (Tr.current.rtl) 0.sp else (-0.7).sp, fontSize = 28.sp, lineHeight = 34.sp),
+        headlineSmall = base.headlineSmall.copy(fontSize = 21.sp, lineHeight = 27.sp),
+        titleLarge = base.titleLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = if (Tr.current.rtl) 0.sp else (-0.3).sp, fontSize = 18.sp, lineHeight = 24.sp),
+        titleMedium = base.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 21.sp, letterSpacing = 0.sp),
+        bodyLarge = base.bodyLarge.copy(fontSize = 14.5.sp, lineHeight = 20.sp, letterSpacing = 0.sp),
+        bodyMedium = base.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.sp),
+        bodySmall = base.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 15.sp, letterSpacing = 0.1.sp),
+        labelLarge = base.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 18.sp),
+        labelMedium = base.labelMedium.copy(fontSize = 11.sp),
+        labelSmall = base.labelSmall.copy(fontSize = 10.5.sp),
+    )
+    val expressiveTypography = standardTypography.copy(
+        displaySmall = standardTypography.displaySmall.copy(fontSize = 36.sp, lineHeight = 44.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp),
+        headlineSmall = standardTypography.headlineSmall.copy(fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.Medium),
+        titleLarge = standardTypography.titleLarge.copy(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp),
+        titleMedium = standardTypography.titleMedium.copy(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.15.sp),
+        titleSmall = standardTypography.titleSmall.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.1.sp),
+        bodyLarge = standardTypography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.15.sp),
+        bodyMedium = standardTypography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.25.sp),
+        bodySmall = standardTypography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.4.sp),
+        labelLarge = standardTypography.labelLarge.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.1.sp),
+        labelMedium = standardTypography.labelMedium.copy(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp),
+        labelSmall = standardTypography.labelSmall.copy(fontSize = 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp),
+    )
     // the language decides which way the screen reads, so Arabic and Persian mirror
     CompositionLocalProvider(LocalLayoutDirection provides Tr.direction) {
     MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Amber, onPrimary = OnAmber, background = Night, onBackground = Ink, surface = Night, onSurface = Ink,
-        ),
-        typography = base.copy(
-            displaySmall = base.displaySmall.copy(fontWeight = FontWeight.Bold, letterSpacing = if (Tr.current.rtl) 0.sp else (-0.7).sp, fontSize = 28.sp, lineHeight = 34.sp),
-            headlineSmall = base.headlineSmall.copy(fontSize = 21.sp, lineHeight = 27.sp),
-            titleLarge = base.titleLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = if (Tr.current.rtl) 0.sp else (-0.3).sp, fontSize = 18.sp, lineHeight = 24.sp),
-            titleMedium = base.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 21.sp, letterSpacing = 0.sp),
-            bodyLarge = base.bodyLarge.copy(fontSize = 14.5.sp, lineHeight = 20.sp, letterSpacing = 0.sp),
-            bodyMedium = base.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.sp),
-            bodySmall = base.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 15.sp, letterSpacing = 0.1.sp),
-            labelLarge = base.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 18.sp),
-            labelMedium = base.labelMedium.copy(fontSize = 11.sp),
-            labelSmall = base.labelSmall.copy(fontSize = 10.5.sp),
-        ),
+        colorScheme = colors,
+        typography = if (expressive) expressiveTypography else standardTypography,
         content = content,
     )
     }
 }
 
 /** What a pane is made of: solid enough that no star of the sky shows through behind its words. */
-private val CardBase = Color(0xF20A0A0C)
+private val CardBase: Color get() = if (isM3Expressive) ExpressiveSurface else Color(0xF20A0A0C)
+val ExpressiveLook: Boolean get() = isM3Expressive
+val ExpressiveCardSurface: Color get() = ExpressiveSurface
 
 /** The cards' own backing; a page that lays them over a picture asks for a thinner one. */
 val LocalCard = compositionLocalOf { CardBase }
 
 /** Keeps words that stand on the open sky readable when a star passes behind them. */
-val Halo = Shadow(Night, Offset.Zero, 16f)
+val Halo get() = Shadow(Night, Offset.Zero, 16f)
 
 /** Dialogs opened over a running game (the layout editor) are thin glass the game shows through, and do not darken it. */
 val LocalThinDialogs = compositionLocalOf { false }
@@ -209,17 +347,26 @@ val LocalThinDialogs = compositionLocalOf { false }
 val LocalBare = compositionLocalOf { false }
 
 /** A pane of glass without blur: cheap enough for every card in a scrolling list. [base] lies beneath the glass. */
-fun Modifier.glass(shape: Shape = RoundedCornerShape(24.dp), base: Color = CardBase): Modifier =
-    clip(shape).background(base).background(GlassFill).border(1.dp, GlassEdge, shape)
+private fun glassShape() = RoundedCornerShape(if (isM3Expressive) 20.dp else 24.dp)
 
-fun Modifier.glassEdge(shape: Shape): Modifier = border(1.dp, GlassEdge, shape)
+fun Modifier.glass(shape: Shape = glassShape(), base: Color = CardBase): Modifier {
+    val clipped = clip(shape).background(if (isM3Expressive && base.alpha < 0.9f) ExpressiveSurface else base)
+    return if (isM3Expressive) clipped
+    else clipped.background(GlassFill).border(1.dp, GlassEdge, shape)
+}
+
+fun Modifier.glassEdge(shape: Shape): Modifier =
+    if (isM3Expressive) border(1.dp, AmberLight.copy(alpha = 0.3f), shape) else border(1.dp, GlassEdge, shape)
 
 /** A floating pane that blurs what passes behind it (Android 12 and later; a darker tint before). */
-fun Modifier.frosted(state: HazeState, shape: Shape): Modifier = shadow(18.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
-    .clip(shape)
-    .hazeChild(state, shape, HazeStyle(backgroundColor = Night, tints = listOf(HazeTint(Color(0x8A121214))), blurRadius = 30.dp, noiseFactor = 0.03f))
-    .background(GlassFill)
-    .border(1.dp, GlassEdge, shape)
+fun Modifier.frosted(state: HazeState, shape: Shape): Modifier {
+    if (isM3Expressive) return clip(shape).background(ExpressiveSurface).border(1.dp, AmberLight.copy(alpha = 0.3f), shape)
+    return shadow(18.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+        .clip(shape)
+        .hazeChild(state, shape, HazeStyle(backgroundColor = Night, tints = listOf(HazeTint(Color(0x8A121214))), blurRadius = 30.dp, noiseFactor = 0.03f))
+        .background(GlassFill)
+        .border(1.dp, GlassEdge, shape)
+}
 
 /**
  * Whether the finger has sunk what it is on: a moment after it came down, so that a finger that is only starting a
@@ -259,12 +406,12 @@ private fun sunk(source: MutableInteractionSource): Boolean {
 
 private const val REST_MS = 90L
 
-/** Sinks a little under the finger and springs back; ringed in amber while a gamepad or keyboard is on it. */
+/** Sinks a little under the finger and springs back; ringed in the accent color while a gamepad or keyboard is on it. */
 fun Modifier.pressable(
     enabled: Boolean = true, scale: Float = 0.965f, role: Role = Role.Button,
     /** Given by one who wants to watch the presses too. */
     source: MutableInteractionSource? = null,
-    /** The colour that says a controller is on it; white where the face itself is amber. */
+    /** The color that says a controller is on it; white where the face itself is accented. */
     ring: Color = Amber,
     /** What it feels and sounds like; a switch plays its own, because what it plays depends on which way it goes. */
     cue: Feel.Cue? = when (role) { Role.Switch -> null; Role.Tab -> Feel.Cue.SELECT; else -> Feel.Cue.TAP },
@@ -274,7 +421,14 @@ fun Modifier.pressable(
     val own = remember { MutableInteractionSource() }
     @Suppress("NAME_SHADOWING") val source = source ?: own
     val down = sunk(source)
-    val size by animateFloatAsState(if (down) scale else 1f, spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow), label = "press")
+    val size by animateFloatAsState(
+        if (down) scale else 1f,
+        spring(
+            dampingRatio = if (isM3Expressive) 0.6f else 0.62f,
+            stiffness = if (isM3Expressive) 800f else Spring.StiffnessMediumLow,
+        ),
+        label = "press",
+    )
     val focused by source.collectIsFocusedAsState()
     drawWithContent {
         drawContent()
@@ -291,11 +445,12 @@ fun Modifier.pressable(
 
 @Composable
 fun AccentButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true, onClick: () -> Unit) {
+    val shape: Shape = if (isM3Expressive) RoundedCornerShape(16.dp) else CircleShape
     Row(
         modifier.pressable(enabled, ring = Color.White, onClick = onClick)
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-            .shadow(10.dp, CircleShape, spotColor = AmberDeep, ambientColor = AmberDeep)
-            .clip(CircleShape).background(AccentBrush).heightIn(min = 44.dp).padding(horizontal = 20.dp),
+            .then(if (isM3Expressive) Modifier else Modifier.shadow(10.dp, shape, spotColor = AmberDeep, ambientColor = AmberDeep))
+            .clip(shape).background(AccentBrush).heightIn(min = if (isM3Expressive) 52.dp else 44.dp).padding(horizontal = 22.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
@@ -321,16 +476,20 @@ fun ButtonRow(content: @Composable RowScope.() -> Unit) {
 
 @Composable
 fun GlassButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, tint: Color = Ink, enabled: Boolean = true, onArt: Boolean = false, onClick: () -> Unit) {
+    val shape: Shape = if (isM3Expressive) RoundedCornerShape(16.dp) else CircleShape
+    val buttonTint = if (isM3Expressive && !onArt) MaterialTheme.colorScheme.onSecondaryContainer else tint
+    val buttonFill = if (isM3Expressive && !onArt) MaterialTheme.colorScheme.secondaryContainer else CardBase
     Row(
         modifier.pressable(enabled, onClick = onClick).graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-            .glass(CircleShape, if (onArt) Color(0x73000000) else CardBase).heightIn(min = LocalButtonHeight.current).padding(horizontal = 14.dp),
+            .glass(shape, if (onArt) Color(0x73000000) else buttonFill)
+            .heightIn(min = if (isM3Expressive) 48.dp else LocalButtonHeight.current).padding(horizontal = 18.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(icon, null, Modifier.size(17.dp), tint = tint)
+            Icon(icon, null, Modifier.size(20.dp), tint = buttonTint)
             Spacer(Modifier.width(6.dp))
         }
-        Text(text, color = tint, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        Text(text, color = buttonTint, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
 }
 
@@ -350,25 +509,45 @@ fun Segmented(options: List<String>, selected: Int, modifier: Modifier = Modifie
     val scroll = rememberScrollState()
     val density = LocalDensity.current
     // on a pane of glass (the in-game menu, the editor) it is as thin as the chips there
-    BoxWithConstraints(modifier.height(38.dp).glass(CircleShape, if (LocalBare.current) Color(0x40000000) else CardBase).padding(3.dp)) {
+    val containerShape: Shape = if (isM3Expressive) RoundedCornerShape(20.dp) else CircleShape
+    val selectedShape: Shape = if (isM3Expressive) RoundedCornerShape(12.dp) else CircleShape
+    val height = if (isM3Expressive) 46.dp else 38.dp
+    BoxWithConstraints(
+        modifier.height(height).glass(containerShape, if (LocalBare.current) Color(0x40000000) else CardBase)
+            .then(if (isM3Expressive) Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, containerShape) else Modifier)
+            .padding(4.dp),
+    ) {
         val slot = if (options.size <= 3) maxWidth / options.size else maxOf(maxWidth / options.size, 102.dp)
         val total = slot * options.size
         val scrollable = total > maxWidth + 0.5.dp
-        val at by animateDpAsState(slot * safe, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow), label = "pill")
+        val at by animateDpAsState(
+            slot * safe,
+            spring(
+                dampingRatio = if (isM3Expressive) 0.8f else 0.78f,
+                stiffness = if (isM3Expressive) 380f else Spring.StiffnessMediumLow,
+            ),
+            label = "pill",
+        )
         LaunchedEffect(safe, scrollable, slot, maxWidth) {
             if (scrollable) {
                 val centerPx = with(density) { (slot * safe + slot / 2 - maxWidth / 2).toPx() }.toInt().coerceAtLeast(0)
                 scroll.animateScrollTo(centerPx)
             }
         }
-        Box(if (scrollable) Modifier.fillMaxSize().clip(CircleShape).horizontalScroll(scroll) else Modifier.fillMaxSize()) {
+        Box(if (scrollable) Modifier.fillMaxSize().clip(containerShape).horizontalScroll(scroll) else Modifier.fillMaxSize()) {
             Box(Modifier.width(total).fillMaxHeight()) {
-                Box(Modifier.offset(x = at).width(slot).fillMaxHeight().clip(CircleShape).background(Color(0x33FFFFFF)))
+                Box(
+                    Modifier.offset(x = at).width(slot).fillMaxHeight().padding(1.dp).clip(selectedShape)
+                        .background(if (isM3Expressive) MaterialTheme.colorScheme.primary else Color(0x33FFFFFF)),
+                )
                 Row(Modifier.fillMaxSize()) {
                     options.forEachIndexed { index, option ->
-                        val color by animateColorAsState(if (index == safe) Ink else InkSoft, label = "tab")
+                        val color by animateColorAsState(
+                            if (index == safe && isM3Expressive) OnAmber else if (index == safe) Ink else InkSoft,
+                            label = "tab",
+                        )
                         Box(
-                            Modifier.width(slot).fillMaxHeight().clip(CircleShape)
+                            Modifier.width(slot).fillMaxHeight().clip(selectedShape)
                                 .pressable(role = Role.Tab) { onSelect(index) }
                                 .padding(horizontal = 8.dp),
                             contentAlignment = Alignment.Center,
@@ -392,24 +571,47 @@ fun Segmented(options: List<String>, selected: Int, modifier: Modifier = Modifie
 
 @Composable
 fun Chip(text: String, modifier: Modifier = Modifier, strong: Boolean = false) {
+    val chipShape: Shape = if (isM3Expressive && strong) RoundedCornerShape(10.dp) else CircleShape
     Text(
         text,
-        modifier.clip(CircleShape).background(if (strong) AccentBrush else SolidColor(Color(0xA6101012)))
-            .border(1.dp, Color(0x33FFFFFF), CircleShape).padding(horizontal = 9.dp, vertical = 4.dp),
-        color = if (strong) OnAmber else Ink, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+        modifier.clip(chipShape).background(
+            when {
+                strong -> AccentBrush
+                isM3Expressive -> SolidColor(MaterialTheme.colorScheme.tertiaryContainer)
+                else -> SolidColor(Color(0xA6101012))
+            },
+        ).border(1.dp, if (isM3Expressive) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f) else Color(0x33FFFFFF), chipShape)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        color = if (strong) OnAmber else if (isM3Expressive) MaterialTheme.colorScheme.onTertiaryContainer else Ink,
+        style = MaterialTheme.typography.labelSmall, maxLines = 1,
     )
 }
 
 @Composable
 fun Toggle(checked: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
     val view = LocalView.current
-    val at by animateDpAsState(if (checked) 20.dp else 2.dp, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), label = "knob")
-    val track by animateColorAsState(if (checked) AmberDeep else Color(0x33FFFFFF), label = "track")
-    Box(modifier.size(46.dp, 28.dp).pressable(scale = 0.94f, role = Role.Switch) {
+    val at by animateDpAsState(
+        if (checked) if (isM3Expressive) 24.dp else 20.dp else 2.dp,
+        spring(
+            dampingRatio = if (isM3Expressive) 0.6f else 0.7f,
+            stiffness = if (isM3Expressive) 800f else Spring.StiffnessMedium,
+        ),
+        label = "knob",
+    )
+    val track by animateColorAsState(
+        if (checked && isM3Expressive) MaterialTheme.colorScheme.primary
+        else if (checked) AmberDeep else if (isM3Expressive) ExpressiveSurfaceRaised else Color(0x33FFFFFF),
+        label = "track",
+    )
+    Box(modifier.size(if (isM3Expressive) 50.dp else 46.dp, if (isM3Expressive) 32.dp else 28.dp).pressable(scale = 0.94f, role = Role.Switch) {
         Feel.play(view, if (checked) Feel.Cue.OFF else Feel.Cue.ON)
         onChange(!checked)
-    }.clip(CircleShape).background(track)) {
-        Box(Modifier.offset(x = at, y = 2.dp).size(24.dp).shadow(4.dp, CircleShape).clip(CircleShape).background(Color.White))
+    }.clip(if (isM3Expressive) RoundedCornerShape(12.dp) else CircleShape).background(track)) {
+        Box(
+            Modifier.offset(x = at, y = 4.dp)
+                .size(24.dp).then(if (isM3Expressive) Modifier else Modifier.shadow(4.dp, CircleShape)).clip(CircleShape)
+                .background(if (isM3Expressive && checked) OnAmber else Color.White),
+        )
     }
 }
 
@@ -432,20 +634,27 @@ fun SettingRow(
     mark: Mark? = null,
     /** The environment variable(s) the setting really sets, under the explanation, so that the plain name can be found by its real one. */
     variable: String? = null,
+    iconLit: Boolean = false,
 ) {
     val tight = LocalInDialog.current
     val pad = LocalPadScope.current
     val open = onClick?.let { go -> { pad?.memory?.value = title; go() } }
+    val interactive = if (open != null && isM3Expressive) {
+        Modifier.padReturn(title).pressable(scale = 0.975f, onClick = open)
+    } else if (open != null) {
+        Modifier.padReturn(title).pressable(scale = 0.985f, onClick = open)
+    } else Modifier
     Row(
-        modifier.fillMaxWidth().then(if (open != null) Modifier.padReturn(title).pressable(scale = 0.985f, onClick = open) else Modifier)
-            .heightIn(min = if (tight) 42.dp else 50.dp).padding(horizontal = if (tight) 8.dp else 12.dp, vertical = if (tight) 6.dp else 9.dp),
+        modifier.fillMaxWidth().then(interactive)
+            .heightIn(min = if (tight) 44.dp else if (isM3Expressive) 56.dp else 50.dp)
+            .padding(horizontal = if (tight) 10.dp else 14.dp, vertical = if (tight) 7.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (mark != null) {
-            MarkTile(mark, lit = own != null)
+            MarkTile(mark, lit = iconLit || own != null)
             Spacer(Modifier.width(12.dp))
         } else if (icon != null) {
-            IconTile(icon, lit = own != null)
+            IconTile(icon, lit = iconLit || own != null)
             Spacer(Modifier.width(12.dp))
         } else Spacer(Modifier.width(if (tight) 2.dp else 4.dp))
         NameAndValue(title, value, detail, variable, if (own != null) Amber else InkSoft, Modifier.weight(1f))
@@ -457,16 +666,31 @@ fun SettingRow(
             Spacer(Modifier.width(10.dp))
             trailing()
         } else if (onClick != null) {
-            Icon(Icons.Forward, null, Modifier.size(18.dp), tint = InkFaint)
+            Icon(Icons.Forward, null, Modifier.size(if (isM3Expressive) 20.dp else 18.dp), tint = if (isM3Expressive) ExpressiveSecondary else InkFaint)
         }
     }
 }
 
-/** The small square an icon sits in; lit amber where a game keeps its own value. */
+/** The small square an icon sits in; lit with the accent color where a game keeps its own value. */
 @Composable
 fun IconTile(icon: ImageVector, lit: Boolean = false, modifier: Modifier = Modifier) {
-    Box(modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(if (lit) Color(0x38FFAD66) else Color(0x14FFFFFF)), contentAlignment = Alignment.Center) {
-        Icon(icon, null, Modifier.size(18.dp), tint = if (lit) Amber else InkSoft)
+    val tileShape: Shape = if (isM3Expressive) {
+        RoundedCornerShape(topStart = 13.dp, topEnd = 8.dp, bottomEnd = 13.dp, bottomStart = 5.dp)
+    } else RoundedCornerShape(10.dp)
+    val tileFill = when {
+        lit && isM3Expressive -> MaterialTheme.colorScheme.primary
+        lit -> Amber.copy(alpha = 0.22f)
+        isM3Expressive -> MaterialTheme.colorScheme.secondaryContainer
+        else -> Color(0x14FFFFFF)
+    }
+    val iconTint = when {
+        lit && isM3Expressive -> OnAmber
+        lit -> Amber
+        isM3Expressive -> MaterialTheme.colorScheme.onSecondaryContainer
+        else -> InkSoft
+    }
+    Box(modifier.size(if (isM3Expressive) 36.dp else 32.dp).clip(tileShape).background(tileFill), contentAlignment = Alignment.Center) {
+        Icon(icon, null, Modifier.size(if (isM3Expressive) 20.dp else 18.dp), tint = iconTint)
     }
 }
 
@@ -526,11 +750,38 @@ private fun NameAndValue(title: String, value: String?, detail: String?, variabl
 fun SettingsGroup(title: String?, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val bare = LocalBare.current
     Column(modifier.fillMaxWidth()) {
-        if (title != null) Text(
-            com.orion.emu.i18n.Tr.t(title).uppercase(), Modifier.padding(start = if (bare) 6.dp else 16.dp, bottom = if (bare) 2.dp else 6.dp),
-            color = if (bare) InkSoft else InkFaint, style = MaterialTheme.typography.labelMedium.copy(shadow = Halo),
-        )
-        val card = if (bare) Modifier else Modifier.glass(RoundedCornerShape(20.dp), LocalCard.current).padding(vertical = 3.dp)
+        if (title != null) {
+            if (isM3Expressive && !bare) {
+                Row(
+                    Modifier.padding(start = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(10.dp, 18.dp).clip(RoundedCornerShape(topStart = 8.dp, topEnd = 3.dp, bottomEnd = 8.dp, bottomStart = 3.dp))
+                            .background(ExpressiveTertiary),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        com.orion.emu.i18n.Tr.t(title),
+                        color = ExpressiveSecondary,
+                        style = MaterialTheme.typography.titleMedium.copy(shadow = Halo),
+                    )
+                }
+            } else {
+                Text(
+                    com.orion.emu.i18n.Tr.t(title).let { if (isM3Expressive) it else it.uppercase() },
+                    Modifier.padding(start = if (bare) 6.dp else 16.dp, bottom = if (bare) 2.dp else 6.dp),
+                    color = if (bare) InkSoft else InkFaint,
+                    style = MaterialTheme.typography.labelMedium.copy(shadow = Halo),
+                )
+            }
+        }
+        val expressiveShape = RoundedCornerShape(20.dp)
+        val card = if (bare) Modifier else Modifier.glass(
+            if (isM3Expressive) expressiveShape else RoundedCornerShape(20.dp),
+            if (isM3Expressive) ExpressiveSurface else LocalCard.current,
+        ).then(if (isM3Expressive) Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, expressiveShape) else Modifier)
+            .padding(vertical = 4.dp)
         Column(Modifier.fillMaxWidth().then(card), content = content)
     }
 }
@@ -558,8 +809,14 @@ fun GlassField(
             asked = false
         }
     }
+    val fieldShape: Shape = if (isM3Expressive) RoundedCornerShape(16.dp) else CircleShape
+    val fieldFill = if (isM3Expressive) ExpressiveSurfaceRaised else CardBase
     val onPad = if (Pad.active && !typing) Modifier.pressable(scale = 0.99f) { typing = true; asked = true } else Modifier
-    Row(modifier.fillMaxWidth().then(onPad).glass(CircleShape).heightIn(min = 42.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier.fillMaxWidth().then(onPad).glass(fieldShape, fieldFill)
+            .heightIn(min = if (isM3Expressive) 50.dp else 42.dp).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         if (icon != null) {
             Icon(icon, null, Modifier.size(18.dp), tint = InkSoft)
             Spacer(Modifier.width(10.dp))
@@ -611,7 +868,7 @@ fun GlassDialog(title: String, onDismiss: () -> Unit, scrolls: Boolean = true, a
         val view = LocalView.current
         LaunchedEffect(orientation) { (view.parent as? DialogWindowProvider)?.window?.let { SystemBars.follow(it, orientation) } }
         LaunchedEffect(thin) { if (thin) (view.parent as? DialogWindowProvider)?.window?.setDimAmount(0f) }
-        val shape = RoundedCornerShape(24.dp)
+        val shape = RoundedCornerShape(if (isM3Expressive) 28.dp else 24.dp)
         val keyboard = WindowInsets.ime
         val density = LocalDensity.current
         // a keyboard on a sideways phone leaves room for what is typed and what it finds, no more
@@ -626,7 +883,13 @@ fun GlassDialog(title: String, onDismiss: () -> Unit, scrolls: Boolean = true, a
             contentAlignment = Alignment.Center,
         ) {
             Column(
-                Modifier.widthIn(max = 380.dp).fillMaxWidth().clip(shape).background(if (thin) ThinFill else SheetFill).background(GlassFill).border(1.dp, GlassEdge, shape)
+                Modifier.widthIn(max = 380.dp).fillMaxWidth().clip(shape)
+                    .background(if (isM3Expressive) SheetFill else if (thin) ThinFill else SheetFill)
+                    .then(if (isM3Expressive) Modifier else Modifier.background(GlassFill))
+                    .then(
+                        if (isM3Expressive) Modifier.border(1.dp, ExpressiveSecondary.copy(alpha = 0.3f), shape)
+                        else Modifier.border(1.dp, GlassEdge, shape),
+                    )
                     // a tap on the dialog itself is not a tap beside it
                     .pointerInput(Unit) { detectTapGestures {} }.padding(if (cramped) 6.dp else 14.dp),
             ) {
@@ -695,7 +958,7 @@ fun TextDialog(
     }
 }
 
-/** The app's slider: a thin glass track and a round knob, as light as the switches beside it. */
+/** The app's slider: a thin track and a round knob, as light as the switches beside it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GlassSlider(
@@ -718,13 +981,28 @@ fun GlassSlider(
         } else onDone?.invoke()
         true
     }
-    val ring = if (held && Pad.active) Modifier.border(2.dp, Amber, CircleShape) else Modifier
+    val ringShape: Shape = if (isM3Expressive) RoundedCornerShape(8.dp) else CircleShape
+    val ring = if (held && Pad.active) Modifier.border(2.dp, Amber, ringShape) else Modifier
     Slider(
         value, onChange, modifier.then(keys).then(ring).height(32.dp), valueRange = range, onValueChangeFinished = onDone,
-        thumb = { Box(Modifier.size(20.dp).shadow(4.dp, CircleShape).clip(CircleShape).background(Color.White)) },
+        thumb = {
+            Box(
+                Modifier.size(if (isM3Expressive) 24.dp else 20.dp)
+                    .then(if (isM3Expressive) Modifier else Modifier.shadow(4.dp, CircleShape))
+                    .clip(if (isM3Expressive) RoundedCornerShape(8.dp) else CircleShape)
+                    .background(if (isM3Expressive) MaterialTheme.colorScheme.tertiary else Color.White),
+            )
+        },
         track = {
-            Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(Color(0x33FFFFFF))) {
-                Box(Modifier.fillMaxWidth(part).fillMaxHeight().background(AmberDeep))
+            Box(
+                Modifier.fillMaxWidth().height(if (isM3Expressive) 8.dp else 5.dp)
+                    .clip(if (isM3Expressive) RoundedCornerShape(4.dp) else CircleShape)
+                    .background(if (isM3Expressive) ExpressiveSurfaceRaised else Color(0x33FFFFFF)),
+            ) {
+                Box(
+                    Modifier.fillMaxWidth(part).fillMaxHeight()
+                        .background(if (isM3Expressive) MaterialTheme.colorScheme.secondary else AmberDeep),
+                )
             }
         },
     )

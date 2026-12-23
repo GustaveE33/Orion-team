@@ -149,6 +149,8 @@ class EGLRenderer {
         int controlsWidth = 0, controlsHeight = 0;
         std::atomic_bool controlsShown{false};
         std::atomic<int64_t> lastFrameNs{0};            // when the last frame was drawn: a game that is drawing takes the controls along by itself
+        float controlsThumbX = 0, controlsThumbY = 0, controlsThumbRadius = 0, controlsThumbAlpha = 0;
+        bool controlsThumbVisible = false;
         OverlayShader *controlsShader = nullptr;
         void renderControls();                           // the plain or colour-graded program for this frame
         int contextMajor = 2;
@@ -239,6 +241,7 @@ class EGLRenderer {
         // the touch controls (any thread): the bitmap they are drawn into (null: none), the rows of it that changed, whether they are shown
         void setControlsBitmap(JNIEnv *jenv, jobject bitmap);
         void stageControls(JNIEnv *jenv, const int *tiles, int tileCount, int left, int top, int right, int bottom);
+        void setControlsThumb(float x, float y, float radius, float alpha, bool visible);
         void showControls(bool shown);
         void nudgeControls();                           // draws them now if they changed and no frame has come
         std::atomic_bool controlsWaiting{false};        // rows staged that no frame has shown yet

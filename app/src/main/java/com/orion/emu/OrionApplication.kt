@@ -10,6 +10,8 @@ import com.orion.emu.i18n.Tr
 import com.orion.emu.library.Reports
 import com.orion.emu.ui.covers
 import com.orion.emu.ui.headers
+import com.orion.emu.ui.initializeAccent
+import com.orion.emu.ui.initializeLook
 import java.io.File
 
 class OrionApplication : Application(), ImageLoaderFactory {
@@ -17,6 +19,8 @@ class OrionApplication : Application(), ImageLoaderFactory {
         super.onCreate()
         instance = this
         Reports.install(this)
+        initializeAccent(this)
+        initializeLook(this)
         Tr.init(this)
     }
 

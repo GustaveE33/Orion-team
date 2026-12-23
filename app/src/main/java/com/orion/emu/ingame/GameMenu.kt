@@ -23,6 +23,7 @@ import com.orion.emu.ui.padStart
 import androidx.compose.ui.graphics.ImageBitmap
 import com.orion.emu.ui.LocalBare
 import com.orion.emu.hud.DeviceReadings
+import com.orion.emu.hud.ShizukuAccess
 import java.util.Locale
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.key
@@ -94,6 +95,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -102,7 +104,9 @@ import com.orion.emu.core.StringUtils
 import com.orion.emu.hud.HudSettings
 import com.orion.emu.hud.PerformanceHud
 import com.orion.emu.ui.Amber
+import com.orion.emu.ui.AmberDeep
 import com.orion.emu.ui.Danger
+import com.orion.emu.ui.ExpressiveLook
 import com.orion.emu.ui.GlassButton
 import com.orion.emu.ui.GlassField
 import com.orion.emu.ui.Icons
@@ -248,21 +252,37 @@ private fun Modifier.fadingEnds(scroll: ScrollState): Modifier = graphicsLayer(c
     }
 
 /** The glass of the touch controls (GlassPainter) as a pane, drawn once for each size. */
-internal fun Modifier.madeira(radius: Dp, backing: Float): Modifier = drawWithCache {
-    val bitmap = Bitmap.createBitmap(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-    GlassPainter.panel(android.graphics.Canvas(bitmap), RectF(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat()), radius.toPx(), backing, density)
-    val image = bitmap.asImageBitmap()
-    onDrawBehind { drawImage(image) }
+@Composable
+internal fun Modifier.madeira(radius: Dp, backing: Float): Modifier {
+    if (ExpressiveLook) {
+        val shape = RoundedCornerShape(radius)
+        return clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.3f), shape)
+    }
+    return drawWithCache {
+        val bitmap = Bitmap.createBitmap(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        GlassPainter.panel(android.graphics.Canvas(bitmap), RectF(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat()), radius.toPx(), backing, density)
+        val image = bitmap.asImageBitmap()
+        onDrawBehind { drawImage(image) }
+    }
 }
 
 /** The face of a touch button: exactly what the on-screen controls are drawn with. */
-private fun Modifier.touchButton(tint: Int): Modifier = drawWithCache {
+private fun Modifier.touchButton(tint: Int, expressiveSurface: Int?): Modifier {
+    if (expressiveSurface != null) return drawWithCache {
+        val fill = Color(expressiveSurface)
+        val radius = androidx.compose.ui.geometry.CornerRadius(size.minDimension / 2f)
+        onDrawBehind { drawRoundRect(fill, cornerRadius = radius) }
+    }
+    return drawWithCache {
     val margin = (size.minDimension * 0.12f).toInt()
     val bitmap = Bitmap.createBitmap((size.width.toInt() + margin * 2).coerceAtLeast(1), (size.height.toInt() + margin * 2).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
     val face = RectF(margin.toFloat(), margin.toFloat(), margin + size.width, margin + size.height)
     GlassPainter.paint(android.graphics.Canvas(bitmap), face, face.height() / 2, tint, 235f, false, false)
     val image = bitmap.asImageBitmap()
     onDrawBehind { drawImage(image, Offset(-margin.toFloat(), -margin.toFloat())) }
+    }
 }
 
 /** Four tiles to a row while two rows hold them all, else five: the menu stays low over the game. */
@@ -347,10 +367,13 @@ private fun Tile(
     Column(modifier.pressable(scale = 0.94f, source = source, onClick = onClick).padding(vertical = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         val tint = when {
             danger && on -> 0xFFE0473D.toInt()
-            on -> 0xFFFF9747.toInt()
+            on -> AmberDeep.toArgb()
             else -> 0
         }
-        val face = Modifier.size(46.dp).touchButton(tint).drawWithContent {
+        val expressiveSurface = if (ExpressiveLook) {
+            (if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant).toArgb()
+        } else null
+        val face = Modifier.size(46.dp).touchButton(tint, expressiveSurface).drawWithContent {
             drawContent()
             if (ring > 0f) {
                 val line = 3.dp.toPx()
@@ -398,6 +421,10 @@ private fun ControlsPage(session: GameSession, actions: MenuActions) {
     SettingsGroup("Touch") {
         if (controls.profile != null) {
             SwitchRow("Show buttons", Icons.Eye, controls.buttonsShown) { then { session.setButtonsShown(it) } }
+            SwitchRow(
+                "Performance mode", Icons.Gauge, controls.performanceMode,
+                detail = "Keeps controls visible without updating their visuals while pressed or moving. Touch input still works.",
+            ) { then { session.setPerformanceMode(it) } }
             SwitchRow("Hide when not touched", Icons.EyeOff, controls.autoHide) { then { session.setAutoHide(it) } }
             SwitchRow("Vibrate on press", Icons.Vibrate, controls.haptics) { then { session.setHaptics(it) } }
             SwitchRow("Floating sticks", Icons.Stick, controls.floatingSticks) { then { session.setFloatingSticks(it) } }
@@ -423,11 +450,22 @@ private fun ControlsPage(session: GameSession, actions: MenuActions) {
 
 @Composable
 private fun Label(text: String) {
-    Text(text.uppercase(), Modifier.padding(start = 6.dp, top = 4.dp), color = InkSoft, style = MaterialTheme.typography.labelMedium.copy(shadow = Halo))
+    Text(
+        if (ExpressiveLook) text else text.uppercase(),
+        Modifier.padding(start = 6.dp, top = 4.dp),
+        color = if (ExpressiveLook) MaterialTheme.colorScheme.secondary else InkSoft,
+        style = MaterialTheme.typography.labelMedium.copy(shadow = Halo),
+    )
 }
 
 @Composable
 private fun HudPage(hud: HudSettings, actions: MenuActions) {
+    val shizukuConnected by produceState(ShizukuAccess.hasPermission()) {
+        while (true) {
+            value = ShizukuAccess.hasPermission()
+            delay(1_000)
+        }
+    }
     val styles = PerformanceHud.Style.values()
     Segmented(styles.map { it.label }, styles.indexOf(hud.style), Modifier.fillMaxWidth()) { actions.hud(hud.copy(style = styles[it])) }
     if (hud.style == PerformanceHud.Style.OFF) return
@@ -441,10 +479,37 @@ private fun HudPage(hud: HudSettings, actions: MenuActions) {
         actions.hud(hud.copy(backing = (it * 20).roundToInt() / 20f))
     }
     if (hud.style == PerformanceHud.Style.FPS) return
-    Label("Show")
-    HudItem.values().toList().chunked(2).forEach { pair ->
+    val regularItems = listOf(
+        HudItem.FPS, HudItem.GRAPH, HudItem.LOW, HudItem.FRAMETIME, HudItem.API, HudItem.UPSCALER,
+        HudItem.FRAMEGEN, HudItem.GPU, HudItem.GPU_CLOCK, HudItem.CPU, HudItem.CPU_CLOCK,
+        HudItem.RAM, HudItem.TEMP, HudItem.POWER, HudItem.BATTERY, HudItem.HEAT,
+        HudItem.RESOLUTION, HudItem.GPU_NAME, HudItem.CLOCK,
+    )
+    val shizukuItems = listOf(
+        HudItem.SHIZUKU_CPU, HudItem.SHIZUKU_GPU, HudItem.SHIZUKU_GPU_CLOCK,
+        HudItem.CPU_TEMP, HudItem.GPU_TEMP, HudItem.SOC_TEMP,
+    )
+    Label("Orion metrics")
+    HudItemRows(regularItems, hud, actions)
+    Label("Shizuku metrics")
+    Text(
+        "Data availability and compatibility depend on your phone and its manufacturer.",
+        Modifier.padding(start = 6.dp, bottom = 4.dp),
+        color = InkFaint,
+        style = MaterialTheme.typography.bodySmall,
+    )
+    HudItemRows(shizukuItems, hud, actions, enabled = shizukuConnected)
+}
+
+@Composable
+private fun HudItemRows(items: List<HudItem>, hud: HudSettings, actions: MenuActions, enabled: Boolean = true) {
+    items.chunked(2).forEach { pair ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            pair.forEach { item -> Pick(item.label, item in hud.items, Modifier.weight(1f)) { actions.hud(hud.toggled(item)) } }
+            pair.forEach { item ->
+                Pick(item.label, item in hud.items, Modifier.weight(1f), enabled = enabled) {
+                    actions.hud(hud.toggled(item))
+                }
+            }
             if (pair.size == 1) Spacer(Modifier.weight(1f))
         }
     }
@@ -464,16 +529,22 @@ private fun LabelledSlider(title: String, value: String, at: Float, range: Close
 
 /** A thing that is on or off, as one half of a line. */
 @Composable
-private fun Pick(label: String, on: Boolean, modifier: Modifier, toggle: () -> Unit) {
-    val shape = RoundedCornerShape(12.dp)
+private fun Pick(label: String, on: Boolean, modifier: Modifier, enabled: Boolean = true, toggle: () -> Unit) {
+    val expressive = ExpressiveLook
+    val shape = RoundedCornerShape(if (expressive) 16.dp else 12.dp)
+    val selectedFill = if (expressive) MaterialTheme.colorScheme.primary else Amber
+    val unselectedFill = if (expressive) MaterialTheme.colorScheme.surfaceVariant else Color(0x40000000)
+    val edge = if (expressive) MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f) else Color(0x26FFFFFF)
     Row(
-        modifier.pressable(scale = 0.96f, role = Role.Checkbox, onClick = toggle).clip(shape)
-            .background(if (on) Color(0x40FFAD66) else Color(0x40000000)).border(1.dp, if (on) Color(0x73FFAD66) else Color(0x26FFFFFF), shape)
-            .height(34.dp).padding(horizontal = 9.dp),
+        modifier.pressable(enabled = enabled, scale = 0.96f, role = Role.Checkbox, onClick = toggle)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.42f }.clip(shape)
+            .background(if (on) selectedFill else unselectedFill)
+            .border(1.dp, if (on) selectedFill else edge, shape)
+            .height(if (expressive) 42.dp else 34.dp).padding(horizontal = if (expressive) 12.dp else 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, Modifier.weight(1f), color = if (on) Ink else InkSoft, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (on) Icon(Icons.Check, "Shown", Modifier.size(15.dp), tint = Amber)
+        Text(label, Modifier.weight(1f), color = if (on && expressive) MaterialTheme.colorScheme.onPrimary else Ink, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (on) Icon(Icons.Check, "Shown", Modifier.size(if (expressive) 18.dp else 15.dp), tint = if (expressive) MaterialTheme.colorScheme.onPrimary else Amber)
     }
 }
 
@@ -769,7 +840,10 @@ private fun LogsPage(logs: GameLog) {
     LaunchedEffect(lines, following) {
         if (following && lines.isNotEmpty()) list.scrollToItem(lines.lastIndex)
     }
-    Box(Modifier.fillMaxWidth().height(250.dp).clip(RoundedCornerShape(14.dp)).background(Color(0x66000000))) {
+    Box(
+        Modifier.fillMaxWidth().height(250.dp).clip(RoundedCornerShape(14.dp))
+            .background(if (ExpressiveLook) MaterialTheme.colorScheme.surfaceVariant else Color(0x66000000)),
+    ) {
         if (lines.isEmpty()) {
             Text("Nothing logged yet", Modifier.align(Alignment.Center).padding(12.dp), color = InkSoft, style = MaterialTheme.typography.bodyMedium)
         } else {
@@ -801,7 +875,8 @@ private fun ProcessActions(process: ProcessInfo, session: GameSession, actions: 
         session.setAffinity(process, next)
     }
     Column(
-        Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(14.dp)).background(Color(0x33000000)).padding(10.dp),
+        Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(14.dp))
+            .background(if (ExpressiveLook) MaterialTheme.colorScheme.surfaceVariant else Color(0x33000000)).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -837,15 +912,19 @@ private fun ProcessActions(process: ProcessInfo, session: GameSession, actions: 
 @Composable
 private fun Core(number: Int, megahertz: Int?, used: Boolean, modifier: Modifier, toggle: () -> Unit) {
     val shape = RoundedCornerShape(10.dp)
+    val selectedFill = if (ExpressiveLook) MaterialTheme.colorScheme.primary else Amber
+    val idleFill = if (ExpressiveLook) MaterialTheme.colorScheme.surfaceVariant else Color(0x40000000)
+    val selectedText = if (ExpressiveLook) MaterialTheme.colorScheme.onPrimary else Ink
     Column(
         modifier.pressable(scale = 0.94f, role = Role.Checkbox, onClick = toggle).clip(shape)
-            .background(if (used) Color(0x33FFAD66) else Color(0x40000000)).border(1.dp, if (used) Color(0x80FFAD66) else Color(0x1FFFFFFF), shape)
+            .background(if (used) selectedFill else idleFill)
+            .border(1.dp, if (ExpressiveLook) (if (used) selectedFill else MaterialTheme.colorScheme.outlineVariant) else if (used) Amber.copy(alpha = 0.5f) else Color(0x1FFFFFFF), shape)
             .padding(vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("CPU $number", color = if (used) Ink else InkFaint, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        Text("CPU $number", color = if (used) selectedText else if (ExpressiveLook) MaterialTheme.colorScheme.onSurfaceVariant else InkFaint, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         if (megahertz != null) Text(
-            String.format(Locale.US, "%.1f GHz", megahertz / 1000f), color = if (used) InkSoft else InkFaint,
+            String.format(Locale.US, "%.1f GHz", megahertz / 1000f), color = if (used) selectedText else if (ExpressiveLook) MaterialTheme.colorScheme.onSurfaceVariant else InkFaint,
             style = MaterialTheme.typography.labelSmall, maxLines = 1,
         )
     }
@@ -854,11 +933,14 @@ private fun Core(number: Int, megahertz: Int?, used: Boolean, modifier: Modifier
 @Composable
 private fun CoreSet(label: String, chosen: Boolean, pick: () -> Unit) {
     val shape = RoundedCornerShape(9.dp)
+    val selectedFill = if (ExpressiveLook) MaterialTheme.colorScheme.primary else Amber
+    val idleFill = if (ExpressiveLook) MaterialTheme.colorScheme.surfaceVariant else Color(0x40000000)
     Text(
         label,
         Modifier.pressable(scale = 0.94f, onClick = pick).clip(shape)
-            .background(if (chosen) Color(0x33FFAD66) else Color(0x40000000)).border(1.dp, if (chosen) Color(0x80FFAD66) else Color(0x1FFFFFFF), shape)
+            .background(if (chosen) selectedFill else idleFill)
+            .border(1.dp, if (ExpressiveLook) (if (chosen) selectedFill else MaterialTheme.colorScheme.outlineVariant) else if (chosen) Amber.copy(alpha = 0.5f) else Color(0x1FFFFFFF), shape)
             .padding(horizontal = 10.dp, vertical = 4.dp),
-        color = if (chosen) Ink else InkSoft, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+        color = if (chosen && ExpressiveLook) MaterialTheme.colorScheme.onPrimary else if (chosen) Ink else if (ExpressiveLook) MaterialTheme.colorScheme.onSurfaceVariant else InkSoft, style = MaterialTheme.typography.labelMedium, maxLines = 1,
     )
 }

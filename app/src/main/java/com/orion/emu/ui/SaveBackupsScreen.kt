@@ -539,7 +539,7 @@ private fun Tickbox(on: Boolean, name: String, flip: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.size(24.dp).clip(CircleShape).background(if (on) Color(0x40FFAD66) else Color.Transparent)
+            Modifier.size(24.dp).clip(CircleShape).background(if (on) Amber.copy(alpha = 0.25f) else Color.Transparent)
                 .border(1.5.dp, if (on) Amber else Color(0x66FFFFFF), CircleShape),
             contentAlignment = Alignment.Center,
         ) {

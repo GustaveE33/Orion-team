@@ -77,6 +77,8 @@ DrawableShader::DrawableShader(bool graded) : Shader(drawable_vert, withGrade(dr
 OverlayShader::OverlayShader() : Shader(overlay_vert, overlay_frag) {
     attributeLocations["position"] = glGetAttribLocation(programId, "position");
     uniformLocations["texture"] = glGetUniformLocation(programId, "texture");
+    uniformLocations["stickThumb"] = glGetUniformLocation(programId, "stickThumb");
+    uniformLocations["tileSize"] = glGetUniformLocation(programId, "tileSize");
 }
 
 GsrShader::GsrShader(bool graded) : Shader(gsr_vert, withGrade(gsr_frag, graded).c_str()) {

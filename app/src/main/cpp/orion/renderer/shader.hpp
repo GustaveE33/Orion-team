@@ -150,10 +150,20 @@ class OverlayShader : public Shader {
         static constexpr const char *overlay_frag = R"GLSL(
             precision mediump float;
             uniform sampler2D texture;
+            uniform vec4 stickThumb;
+            uniform vec2 tileSize;
             varying vec2 vUV;
 
             void main() {
-                gl_FragColor = texture2D(texture, vUV);
+                vec4 color = texture2D(texture, vUV);
+                if (stickThumb.w > 0.0) {
+                    vec2 offset = (vUV - stickThumb.xy) * tileSize;
+                    float coverage = 1.0 - smoothstep(stickThumb.z - 0.5, stickThumb.z + 0.5, length(offset));
+                    float alpha = stickThumb.w * coverage;
+                    color.rgb = vec3(alpha) + color.rgb * (1.0 - alpha);
+                    color.a = alpha + color.a * (1.0 - alpha);
+                }
+                gl_FragColor = color;
             }
         )GLSL";
 

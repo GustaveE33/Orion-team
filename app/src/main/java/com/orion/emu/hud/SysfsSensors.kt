@@ -168,10 +168,10 @@ class SysfsSensors {
         null
     }
 
-    private companion object {
-        val GPU_TOKENS = listOf("gpu", "mali", "g3d", "kgsl", "panfrost", "pvr", "powervr", "xclipse", "sgpu")
-        val LOAD_FILES = listOf("gpu_busy_percentage", "gpu_busy_percent", "gpu_load", "utilisation", "utilization", "load", "gpu_busy", "gpuinfo")
-        val LOAD_NODES = listOf(
+    companion object {
+        private val GPU_TOKENS = listOf("gpu", "mali", "g3d", "kgsl", "panfrost", "pvr", "powervr", "xclipse", "sgpu")
+        private val LOAD_FILES = listOf("gpu_busy_percentage", "gpu_busy_percent", "gpu_load", "utilisation", "utilization", "load", "gpu_busy", "gpuinfo")
+        private val LOAD_NODES = listOf(
             "/sys/class/kgsl/kgsl-3d0/gpubusy",
             "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage",
             "/sys/class/kgsl/kgsl-3d0/devfreq/gpu_load",
@@ -189,11 +189,11 @@ class SysfsSensors {
             "/sys/module/ged/parameters/gpu_loading",
         )
         // tried after everything above and the scans, for MediaTek phones whose mali0 and platform nodes are closed
-        val LOAD_NODES_LATE = listOf(
+        private val LOAD_NODES_LATE = listOf(
             "/sys/class/devfreq/mtk-dvfs-gpu/gpu_loading",
             "/sys/module/mali_kbase/parameters/mali_gpu_utilization",
         )
-        val CLOCK_NODES = listOf(
+        private val CLOCK_NODES = listOf(
             "/sys/class/kgsl/kgsl-3d0/gpuclk",
             "/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq",
             "/sys/class/kgsl/kgsl-3d0/clock_mhz",
@@ -204,11 +204,13 @@ class SysfsSensors {
             "/sys/kernel/ged/hal/current_freqency",
             "/sys/kernel/ged/hal/gpu_clock",
         )
-        val GPU_TEMP_NODES = listOf(
+        private val GPU_TEMP_NODES = listOf(
             "/sys/class/kgsl/kgsl-3d0/temp",
             "/sys/class/kgsl/kgsl-3d0/devfreq/temp",
             "/sys/class/misc/mali0/device/temp",
             "/sys/kernel/gpu/temp",
         )
+
+        internal fun privilegedClockPaths(): List<String> = CLOCK_NODES
     }
 }

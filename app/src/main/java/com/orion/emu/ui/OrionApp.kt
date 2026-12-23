@@ -279,7 +279,8 @@ private fun Dock(selected: Int, landscape: Boolean, haze: HazeState, onTab: (Int
         Box(Modifier.onFocusChanged { Pad.dockFocus = it.hasFocus }.focusGroup().frosted(haze, shape).padding(if (small) 4.dp else 5.dp)) {
             Box(
                 Modifier.offset(x = if (landscape) 0.dp else at, y = if (landscape) at else 0.dp)
-                    .size(step).clip(CircleShape).background(Color(0x30FFFFFF)),
+                    .size(step).clip(CircleShape)
+                    .background(if (ExpressiveLook) MaterialTheme.colorScheme.primaryContainer else Color(0x30FFFFFF)),
             )
             val choose = { i: Int -> if (i != selected) Feel.play(view, Feel.Cue.SELECT); onTab(i) }
             if (landscape) Column { items.forEachIndexed { i, (icon, label) -> DockItem(icon, label, i == selected, step) { choose(i) } } }
@@ -291,7 +292,8 @@ private fun Dock(selected: Int, landscape: Boolean, haze: HazeState, onTab: (Int
     fun add() {
         Box(
             Modifier.pressable(scale = 0.88f, onClick = onAdd).size(step + 4.dp)
-                .shadow(18.dp, CircleShape, spotColor = AmberDeep, ambientColor = AmberDeep).clip(CircleShape).background(AccentBrush),
+            .then(if (ExpressiveLook) Modifier else Modifier.shadow(18.dp, CircleShape, spotColor = AmberDeep, ambientColor = AmberDeep))
+            .clip(CircleShape).background(AccentBrush),
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Plus, "Add a game", Modifier.size(25.dp), tint = OnAmber) }
     }
@@ -314,7 +316,10 @@ private fun Dock(selected: Int, landscape: Boolean, haze: HazeState, onTab: (Int
 private fun DockItem(icon: ImageVector, label: String, selected: Boolean, size: Dp, onClick: () -> Unit) {
     val lift by animateDpAsState(size * if (selected) 0.47f else 0.42f, spring(dampingRatio = 0.55f), label = "icon")
     Box(Modifier.size(size).pressable(scale = 0.86f, role = Role.Tab, onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, label, Modifier.size(lift), tint = if (selected) Amber else InkSoft)
+        Icon(
+            icon, label, Modifier.size(lift),
+            tint = if (selected && ExpressiveLook) MaterialTheme.colorScheme.onPrimaryContainer else if (selected) Amber else InkSoft,
+        )
     }
 }
 

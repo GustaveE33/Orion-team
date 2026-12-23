@@ -2,6 +2,7 @@
 #include "../cpu_map.h"
 
 #include <cstdio>
+#include <cmath>
 #include <android/bitmap.h>
 
 #define LOG_TAG "EGLRenderer"
@@ -1628,6 +1629,25 @@ void EGLRenderer::showControls(bool shown) {
     requestRenderer(false);
 }
 
+void EGLRenderer::setControlsThumb(float x, float y, float radius, float alpha, bool visible) {
+    if (visible && (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(radius) || !std::isfinite(alpha) || radius <= 0))
+        visible = false;
+    bool soon;
+    {
+        std::lock_guard<std::mutex> lock(controlsLock);
+        controlsThumbX = x;
+        controlsThumbY = y;
+        controlsThumbRadius = radius;
+        controlsThumbAlpha = std::clamp(alpha, 0.0f, 1.0f);
+        controlsThumbVisible = visible;
+        controlsWaiting = true;
+        const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        soon = now - lastFrameNs.load() < 30000000;
+    }
+    if (!soon)
+        requestRenderer(false);
+}
+
 void EGLRenderer::nudgeControls() {
     if (controlsWaiting.load())
         requestRenderer(false);
@@ -1644,6 +1664,8 @@ void EGLRenderer::renderControls() {
     Place places[64];
     int count = 0;
     int width = 0, height = 0;
+    bool thumbVisible = false;
+    float thumbX = 0, thumbY = 0, thumbRadius = 0, thumbAlpha = 0;
     {
         std::lock_guard<std::mutex> lock(controlsLock);
         if (!controlsGarbage.empty()) {
@@ -1654,6 +1676,11 @@ void EGLRenderer::renderControls() {
             return;
         width = controlsWidth;
         height = controlsHeight;
+        thumbVisible = controlsThumbVisible;
+        thumbX = controlsThumbX;
+        thumbY = controlsThumbY;
+        thumbRadius = controlsThumbRadius;
+        thumbAlpha = controlsThumbAlpha;
         for (ControlTile &tile : controlTiles) {
             if (tile.w <= 0 || tile.h <= 0 || count == 64)
                 continue;
@@ -1725,10 +1752,22 @@ void EGLRenderer::renderControls() {
     controlsShader->use();
     glActiveTexture(GL_TEXTURE0);
     const double scaleX = (double) surfaceWidth / width, scaleY = (double) surfaceHeight / height;
+    bool thumbDrawn = false;
     for (int i = 0; i < count; i++) {
         // the tile's own place on the display: the quad that fills the viewport carries the whole tile
         const int left = (int) std::floor(places[i].x * scaleX), right = (int) std::ceil((places[i].x + places[i].w) * scaleX);
         const int top = (int) std::floor(places[i].y * scaleY), bottom = (int) std::ceil((places[i].y + places[i].h) * scaleY);
+        glUniform4f(controlsShader->getUniformLoc("stickThumb"), 0, 0, 0, 0);
+        if (thumbVisible && !thumbDrawn && thumbX >= places[i].x && thumbX <= places[i].x + places[i].w
+                && thumbY >= places[i].y && thumbY <= places[i].y + places[i].h) {
+            glUniform2f(controlsShader->getUniformLoc("tileSize"), places[i].w, places[i].h);
+            glUniform4f(controlsShader->getUniformLoc("stickThumb"),
+                    (thumbX - places[i].x) / places[i].w,
+                    (thumbY - places[i].y) / places[i].h,
+                    thumbRadius,
+                    thumbAlpha);
+            thumbDrawn = true;
+        }
         glViewport(left, surfaceHeight - bottom, right - left, bottom - top);
         glBindTexture(GL_TEXTURE_2D, places[i].texture);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);

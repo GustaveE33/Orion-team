@@ -182,5 +182,29 @@ fun Moving(model: LibraryViewModel) {
                 ButtonRow { GlassButton("Stop", enabled = !shown.switching) { GameMoves.cancel() } }
             }
         }
+
+    }
+}
+
+/** Lets the player pick the game's program with the browser that adds a game. Nothing is identified. */
+@Composable
+fun ChangePathDialog(game: Game, close: () -> Unit, onPick: (File) -> Unit) {
+    val context = LocalContext.current
+    val roots = remember { storageRoots(context) }
+    var folder by remember(game.id) { mutableStateOf(game.program?.parentFile?.takeIf { it.isDirectory } ?: roots.first().second) }
+    GlassDialog(
+        "Change path", close,
+        actions = {
+            ButtonRow {
+                GlassButton("Up one folder") { folder.parentFile?.let { folder = it } }
+                GlassButton("Cancel") { close() }
+            }
+        },
+    ) {
+        Text(folder.path, Modifier.padding(horizontal = 6.dp, vertical = 3.dp), color = InkSoft, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Files(folder, game.program, Modifier.fillMaxWidth().height(360.dp), onFolder = { folder = it }, onProgram = {
+            onPick(it)
+            close()
+        })
     }
 }

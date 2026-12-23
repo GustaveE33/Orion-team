@@ -38,7 +38,6 @@ import com.orion.emu.xserver.Pointer;
 import com.orion.emu.xserver.XServer;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Timer;
@@ -47,6 +46,7 @@ import java.util.TimerTask;
 public class InputControlsView extends View {
     public static final float DEFAULT_OVERLAY_OPACITY = 0.55f;
     public static final byte MOUSE_WHEEL_DELTA = 120;
+    private static final int[] NO_OVERLAY_PLACES = new int[0];
     private boolean editMode = false;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
@@ -71,16 +71,61 @@ public class InputControlsView extends View {
     /** Mouse buttons a control or a controller holds down. */
     private final java.util.Set<Pointer.Button> pointerStates = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
     private boolean showTouchscreenControls = true;
+    private volatile boolean performanceMode;
     private Handler timeoutHandler;
     private Runnable hideControlsRunnable;
     private SharedPreferences preferences;
     private ControlElement stickElement;
     private boolean focusOnStick = false;
     private ControlsOverlay overlay;
+    private volatile boolean overlayPlacesDirty = true;
+    private int[] cachedOverlayPlaces = NO_OVERLAY_PLACES;
+    private int cachedOverlayWidth = -1;
+    private int cachedOverlayHeight = -1;
 
     /** The overlay that shows the controls over the game in place of this view; see {@link ControlsOverlay}. */
     public void setOverlay(ControlsOverlay overlay) {
         this.overlay = overlay;
+    }
+
+    public boolean isPerformanceMode() {
+        return performanceMode;
+    }
+
+    public void setPerformanceMode(boolean enabled) {
+        if (performanceMode == enabled) return;
+        performanceMode = enabled;
+        if (enabled) {
+            if (overlay != null) overlay.setStickThumb(0, 0, 0, 0, false);
+        } else {
+            restoreOverlayStickThumb();
+        }
+        invalidate();
+    }
+
+    private void restoreOverlayStickThumb() {
+        if (overlay == null) return;
+        if (stickElement != null && stickElement.isTouchActive()) {
+            updateOverlayStickThumb(stickElement);
+            return;
+        }
+        if (profile != null) {
+            for (ControlElement element : profile.getElements()) {
+                if (element.getType() == ControlElement.Type.STICK && element.isTouchActive()) {
+                    updateOverlayStickThumb(element);
+                    return;
+                }
+            }
+        }
+        overlay.setStickThumb(0, 0, 0, 0, false);
+    }
+
+    private boolean isPerformanceModeActive() {
+        return performanceMode && !editMode;
+    }
+
+    public void invalidateControlState() {
+        if (!isPerformanceModeActive()) invalidate();
     }
 
     /** Whether the overlay, and not this view, draws the controls just now; the editor always draws them here. */
@@ -95,6 +140,7 @@ public class InputControlsView extends View {
 
     @Override
     public void invalidate() {
+        overlayPlacesDirty = true;
         if (drawsInOverlay()) overlay.request(null);
         else super.invalidate();
     }
@@ -120,7 +166,12 @@ public class InputControlsView extends View {
      */
     public synchronized void releaseTouches() {
         if (profile == null) return;
-        for (ControlElement element : profile.getElements()) if (element.cancelTouch()) invalidateElement(element);
+        for (ControlElement element : profile.getElements()) {
+            if (element.cancelTouch()) {
+                updateOverlayStickThumb(element);
+                invalidateElement(element);
+            }
+        }
     }
 
     public boolean isFocusedOnStick() {
@@ -143,6 +194,7 @@ public class InputControlsView extends View {
         setPointerIcon(PointerIcon.load(getResources(), R.drawable.hidden_pointer_arrow));
         setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         preferences = PreferenceManager.getDefaultSharedPreferences(this.getContext());
+        performanceMode = preferences.getBoolean("touch_controls_performance_mode", false);
     }
 
     @SuppressLint("ResourceType")
@@ -158,6 +210,7 @@ public class InputControlsView extends View {
         setPointerIcon(PointerIcon.load(getResources(), R.drawable.hidden_pointer_arrow));
         setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         preferences = PreferenceManager.getDefaultSharedPreferences(this.getContext());
+        performanceMode = preferences.getBoolean("touch_controls_performance_mode", false);
     }
 
     private Runnable editListener;
@@ -232,10 +285,12 @@ public class InputControlsView extends View {
 
         if (width == 0 || height == 0) {
             readyToDraw = false;
+            overlayPlacesDirty = true;
             return;
         }
 
         snappingSize = width / 100;
+        if (!readyToDraw) overlayPlacesDirty = true;
         readyToDraw = true;
         if (drawsInOverlay()) {
             overlay.request(null);
@@ -251,14 +306,17 @@ public class InputControlsView extends View {
         if (suppressed || !readyToDraw) return;
         if (editMode) drawGrid(canvas);
 
-        if (stickElement != null) stickElement.draw(canvas);
+        boolean performanceModeActive = isPerformanceModeActive();
+        boolean drawHeldThumb = !performanceModeActive && !drawsInOverlay();
+        boolean drawInputState = !performanceModeActive;
+        if (stickElement != null) stickElement.draw(canvas, drawHeldThumb, drawInputState);
         final Rect clip = canvas.getClipBounds();
 
         if (profile != null && showTouchscreenControls && !isFocusedOnStick()) {
             if (!profile.isElementsLoaded()) profile.loadElements(this);
             for (ControlElement element : profile.getElements()) {
                 if (clip != null && !Rect.intersects(clip, element.getBoundingBox())) continue;
-                element.draw(canvas);
+                element.draw(canvas, drawHeldThumb, drawInputState);
             }
         }
         if (editMode) drawCursor(canvas);
@@ -270,7 +328,15 @@ public class InputControlsView extends View {
      * (the same room {@link #invalidateElement} redraws); empty when none is shown. The overlay shows only these places.
      */
     synchronized int[] overlayPlaces() {
-        if (suppressed || !readyToDraw) return new int[0];
+        int width = getWidth(), height = getHeight();
+        if (!overlayPlacesDirty && width == cachedOverlayWidth && height == cachedOverlayHeight) return cachedOverlayPlaces;
+        if (suppressed || !readyToDraw) {
+            cachedOverlayPlaces = NO_OVERLAY_PLACES;
+            cachedOverlayWidth = width;
+            cachedOverlayHeight = height;
+            overlayPlacesDirty = false;
+            return cachedOverlayPlaces;
+        }
         ArrayList<ControlElement> shown = new ArrayList<>();
         if (stickElement != null) shown.add(stickElement);
         if (profile != null && showTouchscreenControls && !isFocusedOnStick()) {
@@ -287,7 +353,11 @@ public class InputControlsView extends View {
             places[n++] = r.right + pad;
             places[n++] = r.bottom + pad;
         }
-        return Arrays.copyOf(places, n);
+        cachedOverlayPlaces = places;
+        cachedOverlayWidth = width;
+        cachedOverlayHeight = height;
+        overlayPlacesDirty = false;
+        return cachedOverlayPlaces;
     }
 
     private final Paint selectionPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -321,7 +391,9 @@ public class InputControlsView extends View {
 
     /** Redraw only the area around one element, once per frame, instead of the whole overlay. */
     public void invalidateElement(ControlElement element) {
+        if (isPerformanceModeActive()) return;
         if (element.getType() == ControlElement.Type.TRACKPAD) return; // draws nothing that changes while it is used
+        overlayPlacesDirty = true;
         Rect r = element.getBoundingBox();
         int pad = (int) (r.width() * 0.35f) + 8;
         if (drawsInOverlay()) overlay.request(new Rect(r.left - pad, r.top - pad, r.right + pad, r.bottom + pad));
@@ -330,13 +402,36 @@ public class InputControlsView extends View {
 
     /** A control a finger is moving on: a stick redraws only its thumb's old and new place, and nothing when the thumb stayed. */
     private void invalidateMoved(ControlElement element) {
-        if (!drawsInOverlay() || element.getType() != ControlElement.Type.STICK) {
+        if (isPerformanceModeActive()) return;
+        if (element.getType() == ControlElement.Type.STICK && element.isTouchActive()) return;
+        if (!drawsInOverlay()) {
             invalidateElement(element);
             return;
         }
-        Rect area = element.thumbMoved();
-        if (area == null) invalidateElement(element);
-        else if (!area.isEmpty()) overlay.request(area);
+        if (element.getType() == ControlElement.Type.TRACKPAD) return;
+        if (element.getType() == ControlElement.Type.STICK) {
+            Rect area = element.thumbMoved();
+            if (area == null) invalidateElement(element);
+            else if (!area.isEmpty()) overlay.requestMotion(area);
+            return;
+        }
+        Rect r = element.getBoundingBox();
+        int pad = (int) (r.width() * 0.35f) + 8;
+        overlay.requestMotion(new Rect(r.left - pad, r.top - pad, r.right + pad, r.bottom + pad));
+    }
+
+    private void updateOverlayStickThumb(ControlElement element) {
+        if (element.getType() != ControlElement.Type.STICK || overlay == null) return;
+        if (isPerformanceModeActive()) return;
+        if (!drawsInOverlay() || !element.isTouchActive()) {
+            overlay.setStickThumb(0, 0, 0, 0, false);
+            return;
+        }
+        Rect bounds = element.getBoundingBox();
+        float radius = Math.min(bounds.width(), bounds.height()) * 0.21f;
+        float alpha = Math.max(getOverlayOpacity(), 0.1f) * 0.65f;
+        android.graphics.PointF position = element.getCurrentPosition();
+        overlay.setStickThumb(position.x, position.y, radius, alpha, true);
     }
 
     public void resetStickPosition() {
@@ -504,6 +599,7 @@ public class InputControlsView extends View {
             deselectAllElements();
         }
         else this.profile = null;
+        overlayPlacesDirty = true;
     }
 
     public boolean isShowTouchscreenControls() {
@@ -512,6 +608,7 @@ public class InputControlsView extends View {
 
     public void setShowTouchscreenControls(boolean showTouchscreenControls) {
         this.showTouchscreenControls = showTouchscreenControls;
+        overlayPlacesDirty = true;
     }
 
     private synchronized ControlElement intersectElement(float x, float y) {
@@ -836,12 +933,12 @@ public class InputControlsView extends View {
                 case MotionEvent.ACTION_MOVE -> {
                     for (byte i = 0; i < event.getPointerCount(); i++) {
                         handled = false;
-                        for (ControlElement element : profile.getElements()) if (element.handleTouchMove(event.getPointerId(i), event.getX(i), event.getY(i))) { handled = true; invalidateMoved(element); }
+                        for (ControlElement element : profile.getElements()) if (element.handleTouchMove(event.getPointerId(i), event.getX(i), event.getY(i))) { handled = true; updateOverlayStickThumb(element); invalidateMoved(element); }
                         if (!handled) touchpadView.onTouchEvent(event);
                     }
                 }
                 case MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                    for (ControlElement element : profile.getElements()) if (element.handleTouchUp(pointerId)) { handled = true; invalidateElement(element); }
+                    for (ControlElement element : profile.getElements()) if (element.handleTouchUp(pointerId)) { handled = true; updateOverlayStickThumb(element); invalidateElement(element); }
                     if (!handled) touchpadView.onTouchEvent(event);
                 }
                 // a cancelled touch ends every finger at once, not only the one the event names
@@ -855,6 +952,7 @@ public class InputControlsView extends View {
     }
 
     private void touched(ControlElement element) {
+        updateOverlayStickThumb(element);
         invalidateElement(element);
         if (hapticsOverride != null ? hapticsOverride : preferences.getBoolean("touchscreen_haptics_enabled", true)) {
             Vibrator v = (Vibrator)getContext().getSystemService(Context.VIBRATOR_SERVICE);

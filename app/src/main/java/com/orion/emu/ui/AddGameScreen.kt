@@ -179,7 +179,7 @@ fun AddGameScreen(model: LibraryViewModel, host: Host, landscape: Boolean) {
 }
 
 @Composable
-private fun Files(folder: File, chosen: File?, modifier: Modifier, onFolder: (File) -> Unit, onProgram: (File) -> Unit) {
+internal fun Files(folder: File, chosen: File?, modifier: Modifier, onFolder: (File) -> Unit, onProgram: (File) -> Unit) {
     val entries by produceState<List<ProgramList.Entry>?>(null, folder) {
         value = null
         value = withContext(Dispatchers.IO) { ProgramList.of(folder) }
@@ -211,7 +211,7 @@ private fun FileRow(entry: ProgramList.Entry, chosen: Boolean, onClick: () -> Un
     val shape = RoundedCornerShape(18.dp)
     Row(
         Modifier.fillMaxWidth().pressable(scale = 0.98f, onClick = onClick).glass(shape)
-            .background(if (chosen) Color(0x33FFAD66) else Color.Transparent).heightIn(min = 56.dp).padding(horizontal = 14.dp, vertical = 9.dp),
+            .background(if (chosen) Amber.copy(alpha = 0.2f) else Color.Transparent).heightIn(min = 56.dp).padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(if (entry.folder) Icons.Folder else Icons.File, null, Modifier.size(24.dp), tint = if (entry.recommended || entry.game) Amber else InkSoft)

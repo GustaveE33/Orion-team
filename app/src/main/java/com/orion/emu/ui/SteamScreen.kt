@@ -261,7 +261,7 @@ private fun downloadStep(download: Download, short: Boolean, withPace: Boolean, 
         Download.Step.CHECKING -> (if (download.verify) "Verifying" else "Checking files") + percent
         Download.Step.GAME -> {
             val moving = withPace && download.speed > 0
-            // a card has room for the number, the speed and the time; the amber colour and the bar already say what is going on
+            // a card has room for the number, the speed and the time; the accent color and the bar already say what is going on
             val first = if (short) percent.trim() else (if (download.verify) "Repairing" else "Downloading") + percent
             first + (if (moving) " · ${SteamDownloads.speed(download.speed)}" else "") +
                 (if (moving && download.secondsLeft > 0) " · ${SteamDownloads.timeLeft(download.secondsLeft, short)}" else "")

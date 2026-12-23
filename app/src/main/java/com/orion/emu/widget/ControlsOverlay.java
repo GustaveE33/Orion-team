@@ -18,11 +18,12 @@ import android.os.SystemClock;
  * its own ({@link #tiles}), so a frame pays for a few hundred pixels per control and nothing where there is none.
  *
  * {@link InputControlsView} still takes the touches and decides what is shown; it asks for the redraw here, and this
- * draws it, at most sixty times a second (every redraw is CPU time taken from the game's own threads, and a thumb on a
- * stick cannot tell it from every frame), and only the part that changed.
+ * draws moving controls at most thirty times a second, while press/release feedback stays prompt, and only the part
+ * that changed.
  */
 public class ControlsOverlay {
-    private static final long MIN_INTERVAL_MS = 15;
+    private static final long URGENT_INTERVAL_MS = 15;
+    private static final long MOTION_INTERVAL_MS = 33;
     /** A game that is not drawing takes no frame to carry the change: the renderer is asked for one after this. */
     private static final long NUDGE_MS = 50;
 
@@ -33,7 +34,10 @@ public class ControlsOverlay {
     private final Runnable nudge;
     private Bitmap bitmap;
     private Canvas canvas;
-    private boolean hasDirty, dirtyAll = true, scheduled, shown;
+    private int[] cachedPlaces;
+    private int[] cachedTiles;
+    private int cachedWidth = -1, cachedHeight = -1;
+    private boolean hasDirty, dirtyAll = true, scheduled, shown, urgentUpdatePending;
     private long lastDraw;
 
     public ControlsOverlay(InputControlsView controls, XServerView game) {
@@ -96,8 +100,22 @@ public class ControlsOverlay {
         if (on) request(null);
     }
 
+    /** Positions the moving stick thumb for the renderer, outside the bitmap uploaded for the controls. */
+    public void setStickThumb(float x, float y, float radius, float alpha, boolean visible) {
+        game.nativeSetControlsThumb(x, y, radius, alpha, visible);
+    }
+
     /** Redraw this much at the next display frame; no area means all of it. */
     public void request(Rect area) {
+        request(area, true);
+    }
+
+    /** Redraw moving controls less often; gameplay input is handled separately and remains immediate. */
+    public void requestMotion(Rect area) {
+        request(area, false);
+    }
+
+    private void request(Rect area, boolean urgent) {
         synchronized (this) {
             if (area == null) dirtyAll = true;
             else if (!dirtyAll) {
@@ -105,10 +123,15 @@ public class ControlsOverlay {
                 else dirty.set(area);
                 hasDirty = true;
             }
+            if (urgent) urgentUpdatePending = true;
             if (scheduled) return;
             scheduled = true;
         }
         controls.postOnAnimation(drawNow);
+    }
+
+    static boolean shouldThrottle(long elapsedMillis, boolean urgent) {
+        return elapsedMillis < (urgent ? URGENT_INTERVAL_MS : MOTION_INTERVAL_MS);
     }
 
     /** The view is going away: the renderer lets go of the bitmap. */
@@ -120,6 +143,10 @@ public class ControlsOverlay {
             scheduled = false;
             dirtyAll = true;
             hasDirty = false;
+            urgentUpdatePending = false;
+            cachedPlaces = null;
+            cachedTiles = null;
+            cachedWidth = cachedHeight = -1;
         }
         game.nativeShowControls(false);
         game.nativeSetControlsBitmap(null);
@@ -136,7 +163,7 @@ public class ControlsOverlay {
                 return;
             }
             long now = SystemClock.uptimeMillis();
-            if (now - lastDraw < MIN_INTERVAL_MS) {
+            if (shouldThrottle(now - lastDraw, urgentUpdatePending)) {
                 // too soon after the last one: keep what has changed and draw it at the next display frame
                 controls.postOnAnimation(drawNow);
                 return;
@@ -146,6 +173,7 @@ public class ControlsOverlay {
             area = dirtyAll || !hasDirty ? null : new Rect(dirty);
             dirtyAll = false;
             hasDirty = false;
+            urgentUpdatePending = false;
         }
         if (bitmap == null || bitmap.getWidth() != width || bitmap.getHeight() != height) {
             bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
@@ -158,8 +186,15 @@ public class ControlsOverlay {
         canvas.drawColor(0, PorterDuff.Mode.CLEAR);
         controls.drawControls(canvas);
         canvas.restore();
+        int[] places = controls.overlayPlaces();
+        if (places != cachedPlaces || width != cachedWidth || height != cachedHeight) {
+            cachedPlaces = places;
+            cachedTiles = tiles(places, width, height);
+            cachedWidth = width;
+            cachedHeight = height;
+        }
         game.nativeUpdateControls(
-            tiles(controls.overlayPlaces(), width, height),
+            cachedTiles,
             area == null ? 0 : Math.max(0, area.left), area == null ? 0 : Math.max(0, area.top),
             area == null ? width : Math.min(width, area.right), area == null ? height : Math.min(height, area.bottom));
         controls.removeCallbacks(nudge);

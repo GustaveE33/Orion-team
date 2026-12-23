@@ -21,8 +21,30 @@ import androidx.core.graphics.ColorUtils;
  */
 public final class GlassPainter {
     private static Typeface typeface;
+    private static volatile boolean expressiveTheme;
+    private static volatile int expressiveAccent = 0xFFFFAD66;
+    private static volatile int expressiveLightAccent = 0xFFFFD093;
+    private static volatile int expressiveSurface = 0xFF191A20;
+    private static volatile int appearanceVersion;
 
     private GlassPainter() {}
+
+    public static void setExpressiveTheme(boolean expressive, int accent, int lightAccent, int surface) {
+        if (expressiveTheme == expressive && expressiveAccent == accent && expressiveLightAccent == lightAccent && expressiveSurface == surface) return;
+        expressiveTheme = expressive;
+        expressiveAccent = accent;
+        expressiveLightAccent = lightAccent;
+        expressiveSurface = surface;
+        appearanceVersion++;
+    }
+
+    public static int appearanceVersion() {
+        return appearanceVersion;
+    }
+
+    public static boolean isExpressiveTheme() {
+        return expressiveTheme;
+    }
 
     /** Inter SemiBold, the closest free match for Madeira's San Francisco semibold (SIL OFL, assets/fonts). */
     public static Typeface typeface(android.content.res.AssetManager assets) {
@@ -43,6 +65,16 @@ public final class GlassPainter {
     public static void panel(Canvas c, RectF rect, float radius, float backing, float density) {
         float b = Math.max(0f, Math.min(1f, backing));
         if (b <= 0f) return;
+        if (expressiveTheme) {
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            p.setColor(ColorUtils.blendARGB(expressiveSurface, expressiveAccent, 0.08f * b));
+            c.drawRoundRect(rect, radius, radius, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Math.max(1f, density));
+            p.setColor(ColorUtils.setAlphaComponent(expressiveLightAccent, 80));
+            c.drawRoundRect(rect, radius, radius, p);
+            return;
+        }
         float k = Math.min(1f, 0.25f + b);
         float w = rect.width(), h = rect.height();
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -80,6 +112,19 @@ public final class GlassPainter {
         float w = rect.width(), h = rect.height();
         // a button that is drawn before it has a size has nothing to paint (a gradient with no radius throws)
         if (!(w > 0f) || !(h > 0f)) return;
+        if (expressiveTheme) {
+            Paint solid = new Paint(Paint.ANTI_ALIAS_FLAG);
+            int fill = tint == 0 ? expressiveSurface : ColorUtils.blendARGB(expressiveSurface, tint, 0.24f);
+            if (pressed || selected) fill = ColorUtils.blendARGB(fill, expressiveAccent, selected ? 0.2f : 0.12f);
+            solid.setColor(ColorUtils.setAlphaComponent(fill, (int) (255 * Math.max(0f, Math.min(1f, alpha / 255f)))));
+            c.drawRoundRect(rect, radius, radius, solid);
+            solid.setStyle(Paint.Style.STROKE);
+            solid.setStrokeWidth(Math.max(1.5f, Math.min(w, h) * 0.022f));
+            int outline = selected || pressed ? expressiveAccent : expressiveLightAccent;
+            solid.setColor(ColorUtils.setAlphaComponent(outline, (int) (255 * Math.max(0f, Math.min(1f, alpha / 255f)) * (selected ? 0.64f : 0.3f))));
+            c.drawRoundRect(rect, radius, radius, solid);
+            return;
+        }
         float cx = rect.centerX(), cy = rect.centerY();
         float min = Math.min(w, h);
         float rim = Math.max(1.5f, min * 0.022f);

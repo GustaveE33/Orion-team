@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import com.orion.emu.library.Choice
 import com.orion.emu.library.EnvNames
@@ -79,6 +80,7 @@ fun SetupEditor.Pick(
     mark: Mark? = null,
     variable: String? = EnvNames.line(EnvNames.of(option)),
     onPick: ((String) -> Unit)? = null,
+    disabled: ((String) -> String?)? = null,
 ) {
     val value = this[option]
     SettingRow(title, detail = detail, value = label(value), own = own(option), icon = icon, mark = mark, variable = variable, onClick = {
@@ -91,11 +93,14 @@ fun SetupEditor.Pick(
                 // a value that is not among the offered ones, typed or from an older save, can still be seen
                 val shown = if (from.any { it.value == this@Pick[option] }) from else from + Choice(this@Pick[option], label(this@Pick[option]))
                 shown.forEach { choice ->
-                    SettingRow(choice.label, Modifier.padStart(choice.value == this@Pick[option]), detail = note(option, choice.value, notes[choice.value]), onClick = {
-                        if (onPick != null) onPick(choice.value)
-                        else {
-                            set(option, choice.value)
-                            close()
+                    val reason = disabled?.invoke(choice.value)
+                    SettingRow(choice.label, Modifier.padStart(choice.value == this@Pick[option]).alpha(if (reason == null) 1f else 0.4f), detail = reason ?: note(option, choice.value, notes[choice.value]), onClick = {
+                        if (reason == null) {
+                            if (onPick != null) onPick(choice.value)
+                            else {
+                                set(option, choice.value)
+                                close()
+                            }
                         }
                     }, trailing = { Tick(choice.value == this@Pick[option]) })
                 }

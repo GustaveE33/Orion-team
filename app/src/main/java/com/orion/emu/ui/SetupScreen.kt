@@ -78,6 +78,7 @@ import com.orion.emu.library.Option
 import com.orion.emu.library.Parts
 import com.orion.emu.library.Setup
 import com.orion.emu.library.SetupChoices
+import com.orion.emu.library.DirectAudioSupport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -147,7 +148,7 @@ private object O {
     val lowMem = bcn("lowMem", "0")
     val astc12 = bcn("lowMemAstc12", "0")
 
-    val audio = Option("audioDriver", fallback = "pulseaudio")
+    val audio = Option("audioDriver", fallback = "directaudio")
     val soundFont = Option("midiSoundFont")
 
     val emulator = Option("emulator", fallback = "fexcore")
@@ -178,6 +179,8 @@ private object O {
     val joysticks = Option("dynamicJoysticks", fallback = "0")
     val variables = Option("envVars")
     private fun env(name: String, fallback: String) = Option("envVars", name, fallback)
+    val directMs = env("BANNER_AUDIO_DIRECT_MS", "12")
+    val directMic = env("BANNER_AUDIO_DIRECT_MIC", "0")
     /** Wine's ways of waiting, each a 0 or 1 in the game's variables; esync is on unless it is turned off. */
     val esync = env("WINEESYNC", "1")
     val winEntSync = env("WINENTSYNC", "0")
@@ -282,7 +285,10 @@ private fun Page(model: LibraryViewModel, host: Host, editor: SetupEditor, engin
                             Section.DIRECT3D -> editor.Direct3DSection(model)
                             Section.DRIVER -> editor.DriverSection()
                             Section.TEXTURES -> editor.TextureSection()
-                            Section.SOUND -> editor.SoundSection(model, host)
+                            Section.SOUND -> {
+                                editor.SoundSection(model, host)
+                                if (editor[O.audio] == "directaudio") editor.DirectAudioSection()
+                            }
                             Section.PROCESSOR -> editor.ProcessorSection()
                             Section.WINE -> editor.WineSection(model, host)
                             Section.LOGS -> editor.LogSection()
@@ -633,11 +639,23 @@ private fun SetupEditor.TextureSection() {
 
 @Composable
 private fun SetupEditor.SoundSection(model: LibraryViewModel, host: Host) {
+    val wine = setup.values["wineVersion"].orEmpty()
+    val directAudioSupported by produceState<Boolean?>(null, wine) {
+        value = withContext(Dispatchers.IO) { DirectAudioSupport.isSupported(host.activity, wine) }
+    }
     SettingsGroup("Sound") {
         Pick(
-            "Sound system", O.audio, values("pulseaudio" to "PulseAudio", "alsa" to "ALSA"),
-            notes = mapOf("pulseaudio" to "Recommended", "alsa" to "Ends games on some phones"),
+            "Sound system", O.audio, values("directaudio" to "DirectAudio", "pulseaudio" to "PulseAudio", "alsa" to "ALSA"),
+            notes = mapOf("directaudio" to "Plays through AAudio", "pulseaudio" to "Recommended", "alsa" to "Ends games on some phones"),
             icon = Icons.Speaker,
+            disabled = { value ->
+                if (value != "directaudio") null
+                else when (directAudioSupported) {
+                    true -> null
+                    false -> DirectAudioSupport.UNSUPPORTED_NOTE
+                    null -> "Checking the Wine layer for DirectAudio"
+                }
+            },
         )
         Pick("MIDI sound font", O.soundFont, choices.soundFonts(), detail = "The instruments old games play their music with", icon = Icons.Note)
         SettingRow("Add a sound font", detail = "An sf2 file from the phone", onClick = {
@@ -887,6 +905,7 @@ private fun SetupEditor.VariableDialog(existing: String?, was: String) {
                     set(O.variables, Parts.write("envVars", Parts.read("envVars", this@VariableDialog[O.variables]) - existing))
                     close()
                 }
+
                 GlassButton("Cancel", onClick = ::close)
                 AccentButton("Save", enabled = name.isNotEmpty()) {
                     set(Option("envVars", name), value)
@@ -905,5 +924,20 @@ private fun SetupEditor.VariableDialog(existing: String?, was: String) {
             Spacer(Modifier.height(10.dp))
         }
         GlassField(value, { value = it.filter { c -> !c.isWhitespace() } }, "Value")
+    }
+}
+
+@Composable
+private fun SetupEditor.DirectAudioSection() {
+    val ms = this[O.directMs].toFloatOrNull()?.coerceIn(4f, 100f) ?: 12f
+    SettingsGroup("Direct Audio") {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Less latency", color = InkSoft, style = MaterialTheme.typography.bodyMedium)
+                Text("Fewer crackles", color = InkSoft, style = MaterialTheme.typography.bodyMedium)
+            }
+            GlassSlider(value = ms, onChange = { set(O.directMs, it.toInt().toString()) }, range = 4f..100f)
+        }
+        Switch("Microphone", O.directMic, "Lets games record from the phone's microphone", icon = Icons.Mic)
     }
 }

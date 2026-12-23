@@ -1,6 +1,7 @@
 package com.orion.emu.hud
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -12,6 +13,14 @@ import android.os.HandlerThread
 import android.os.SystemClock
 import android.view.View
 import android.view.WindowInsets
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.ColorUtils
+import androidx.preference.PreferenceManager
+import com.orion.emu.ui.ORION_ACCENT_PREFERENCE
+import com.orion.emu.ui.ORION_LOOK_PREFERENCE
+import com.orion.emu.ui.OrionLook
+import com.orion.emu.ui.savedAccent
+import com.orion.emu.ui.savedLook
 import com.orion.emu.widget.GlassPainter
 import java.text.DateFormat
 import java.util.Date
@@ -74,6 +83,7 @@ class PerformanceHud(context: Context) : View(context) {
             field = next
             invalidate()
         }
+    @Volatile
     var items: Set<HudItem> = HudSettings.items("")
         set(value) {
             if (field != value) widths.clear()
@@ -94,6 +104,17 @@ class PerformanceHud(context: Context) : View(context) {
     private var reading: FrameStats.Reading? = null
     /** What frame generation is doing, while it is making frames: {state, multiplier, the game's frame rate, the frame rate shown, GPU ms}. */
     private var generating: FloatArray? = null
+    private val accentPreferences = PreferenceManager.getDefaultSharedPreferences(context)
+    private var accent = savedAccent(context)
+    private var expressive = savedLook(context) == OrionLook.M3_EXPRESSIVE
+    private val appearanceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == ORION_ACCENT_PREFERENCE || key == ORION_LOOK_PREFERENCE) {
+            accent = savedAccent(context)
+            expressive = savedLook(context) == OrionLook.M3_EXPRESSIVE
+            glassKey = ""
+            invalidate()
+        }
+    }
 
     // the phone's own numbers are read on a thread of their own: the GPU clock needs a short wait between two reads
     private var sampler: Handler? = null
@@ -150,7 +171,7 @@ class PerformanceHud(context: Context) : View(context) {
                     return
                 }
                 if (slices % SLICES == 0) {
-                    val result = runCatching { device.read() }.getOrNull()
+                    val result = runCatching { device.read(items) }.getOrNull()
                     post {
                         if (sampler !== handler) return@post
                         if (result != null) phone = result
@@ -181,10 +202,14 @@ class PerformanceHud(context: Context) : View(context) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        accentPreferences.registerOnSharedPreferenceChangeListener(appearanceListener)
+        accent = savedAccent(context)
+        expressive = savedLook(context) == OrionLook.M3_EXPRESSIVE
         schedule()
     }
 
     override fun onDetachedFromWindow() {
+        accentPreferences.unregisterOnSharedPreferenceChangeListener(appearanceListener)
         removeCallbacks(tick)
         stopSampling()
         super.onDetachedFromWindow()
@@ -216,15 +241,15 @@ class PerformanceHud(context: Context) : View(context) {
         val list = ArrayList<Entry>()
         if (shown(HudItem.API)) {
             val found = api
-            if (found != null) list.add(Entry("api", found.name, found.by, AMBER))
-            else layers?.let { list.add(Entry("api", "API", it.direct3d, AMBER)) }
+            if (found != null) list.add(Entry("api", found.name, found.by, accent.primary.toArgb()))
+            else layers?.let { list.add(Entry("api", "API", it.direct3d, accent.primary.toArgb())) }
         }
         if (shown(HudItem.UPSCALER)) scaling?.let { ask -> list.add(Entry("scale", "SCALE", scalingText(ask()), COOL)) }
         if (shown(HudItem.FRAMEGEN)) frameGen?.let { ask ->
             val v = ask()
             // the game's own frame rate, then the frame rate on the screen with the generated frames in it, and how many frames come of each game frame
             when (v[0].toInt()) {
-                2 -> list.add(Entry("fg", "FG", listOf(Cell(String.format(Locale.US, "%.1f×", v[1]), "0.0×"), Cell(String.format(Locale.US, "%.1f ms", v[4]), "00.0 ms")), AMBER, live = true))
+                2 -> list.add(Entry("fg", "FG", listOf(Cell(String.format(Locale.US, "%.1f×", v[1]), "0.0×"), Cell(String.format(Locale.US, "%.1f ms", v[4]), "00.0 ms")), accent.primary.toArgb(), live = true))
                 1 -> if (v[2] > 0) list.add(Entry("fg", "FG", String.format(Locale.US, "idle · %.0f", v[2]), SOFT))
                 3 -> list.add(Entry("fg", "FG", "unavailable", SOFT))
                 4 -> list.add(Entry("fg", "FG", "paused · heavy", SOFT))
@@ -234,14 +259,35 @@ class PerformanceHud(context: Context) : View(context) {
         if (p != null) {
             val graphics = ArrayList<Cell>()
             if (shown(HudItem.GPU) && p.gpuReadable) graphics.add(Cell("${p.gpuLoad ?: "–"}%", "00%"))
+            if (shown(HudItem.SHIZUKU_GPU) && p.shizukuGpuReadable) {
+                graphics.add(Cell("SYS ${p.shizukuGpuLoad ?: "–"}%", "SYS 00%"))
+            }
             if (shown(HudItem.GPU_CLOCK) && p.gpuClockReadable) {
                 val most = if (full) p.gpuMaxMhz?.let { " / $it" }.orEmpty() else ""
                 graphics.add(Cell("${p.gpuMhz ?: "–"}$most MHz", "000$most MHz"))
             }
+            if (shown(HudItem.SHIZUKU_GPU_CLOCK) && p.shizukuGpuClockReadable) {
+                graphics.add(Cell("SZ ${p.shizukuGpuMhz ?: "–"} MHz", "SZ 000 MHz"))
+            }
+            if (!full && shown(HudItem.TEMP)) {
+                p.gpuCelsius?.let { graphics.add(Cell("$it°C", "00°C")) }
+            }
+            if (shown(HudItem.GPU_TEMP)) {
+                p.shizukuGpuCelsius?.let { graphics.add(Cell("SZ $it°", "SZ 00°")) }
+            }
             if (graphics.isNotEmpty()) list.add(Entry("gpu", "GPU", graphics, GPU, live = true))
             val cpu = ArrayList<Cell>()
             if (shown(HudItem.CPU)) cpu.add(Cell("${p.cpuLoad ?: "–"}%", "00%"))
+            if (shown(HudItem.SHIZUKU_CPU)) {
+                cpu.add(Cell("SYS ${p.shizukuCpuLoad ?: "–"}%", "SYS 00%"))
+            }
             if (shown(HudItem.CPU_CLOCK)) p.cpuMhz?.let { cpu.add(Cell(String.format(Locale.US, "%.2f GHz", it / 1000f), "0.00 GHz")) }
+            if (!full && shown(HudItem.TEMP)) {
+                p.cpuCelsius?.let { cpu.add(Cell("$it°C", "00°C")) }
+            }
+            if (shown(HudItem.CPU_TEMP)) {
+                p.shizukuCpuCelsius?.let { cpu.add(Cell("SZ $it°", "SZ 00°")) }
+            }
             if (cpu.isNotEmpty()) list.add(Entry("cpu", "CPU", cpu, CPU, live = true))
             if (shown(HudItem.RAM)) {
                 val most = if (full) String.format(Locale.US, " / %.1f", p.ramTotal / GIB) else ""
@@ -249,22 +295,28 @@ class PerformanceHud(context: Context) : View(context) {
                 list.add(Entry("ram", "RAM", listOf(Cell("$used$most GB", "0.0$most GB")), RAM, live = true))
             }
             if (shown(HudItem.TEMP)) {
-                // the processor's and the GPU's own sensors where the phone lets an app read them, the battery's always; the panel shows each, the bar the hottest
                 val cells = ArrayList<Cell>()
                 if (full) {
                     p.cpuCelsius?.let { cells.add(Cell("CPU $it°", "CPU 00°")) }
                     p.gpuCelsius?.let { cells.add(Cell("GPU $it°", "GPU 00°")) }
-                    p.batteryCelsius?.let { cells.add(Cell(String.format(Locale.US, "%sBAT %.0f°", "", it), "BAT 00°")) }
+                    p.batteryCelsius?.let { cells.add(Cell(String.format(Locale.US, "BAT %.0f°", it), "BAT 00°")) }
                 } else {
-                    val hottest = listOfNotNull(p.cpuCelsius?.toFloat(), p.gpuCelsius?.toFloat(), p.batteryCelsius).maxOrNull()
+                    val hottest = listOfNotNull(
+                        p.cpuCelsius?.toFloat(),
+                        p.gpuCelsius?.toFloat(),
+                        p.batteryCelsius,
+                    ).maxOrNull()
                     hottest?.let { cells.add(Cell(String.format(Locale.US, "%.0f°C", it), "00°C")) }
                 }
                 if (cells.isNotEmpty()) list.add(Entry("temp", "TEMP", cells, heat(p.batteryCelsius ?: 0f, p.thermal), live = true))
             }
+            if (shown(HudItem.SOC_TEMP)) p.socCelsius?.let {
+                list.add(Entry("soc_temp", "SOC", listOf(Cell("$it°C", "00°C")), heat(it.toFloat(), p.thermal), live = true))
+            }
             // what the battery gives out cannot be read while it is being filled; say so rather than leave a gap
             if (shown(HudItem.POWER)) {
                 val watts = p.watts
-                if (watts != null) list.add(Entry("power", "PWR", listOf(Cell(String.format(Locale.US, "%.1f W", watts), "0.0 W")), POWER, live = true))
+                if (watts != null) list.add(Entry("power", "PWR", listOf(Cell(String.format(Locale.US, "%.1f W", watts), "0.0 W")), accent.light.toArgb(), live = true))
                 else if (p.charging) list.add(Entry("power", "PWR", "charging", SOFT))
             }
             if (shown(HudItem.BATTERY)) p.batteryPercent?.let { list.add(Entry("battery", "BAT", if (p.charging) "$it% +" else "$it%", INK)) }
@@ -329,9 +381,20 @@ class PerformanceHud(context: Context) : View(context) {
         post { covers?.invoke(copy) }
     }
 
-    /** The glass of the touch controls behind the numbers, drawn once for each size. */
+    /** The backing surface behind the numbers; Orion caches glass, Expressive draws an opaque tinted surface. */
     private fun pane(canvas: Canvas, radius: Float) {
         if (backing <= 0f) return
+        if (expressive) {
+            edge.style = Paint.Style.FILL
+            edge.color = ColorUtils.blendARGB(0xFF191A20.toInt(), accent.primary.toArgb(), 0.12f + backing * 0.12f)
+            canvas.drawRoundRect(box, radius, radius, edge)
+            edge.style = Paint.Style.STROKE
+            edge.strokeWidth = dp(1f)
+            edge.color = ColorUtils.setAlphaComponent(accent.light.toArgb(), 96)
+            canvas.drawRoundRect(box, radius, radius, edge)
+            edge.style = Paint.Style.FILL
+            return
+        }
         val width = ceil(box.width()).toInt().coerceAtLeast(1)
         val height = ceil(box.height()).toInt().coerceAtLeast(1)
         val key = "$width $height $backing ${radius.toInt()}"
@@ -395,7 +458,7 @@ class PerformanceHud(context: Context) : View(context) {
         val base = box.top + dp(20f)
         val x = box.left + dp(11f)
         // against its unit, so that a shorter number leaves its room before it
-        write(canvas, rate(), x + number - measure(rate(), dp(17f), bold), base, dp(17f), AMBER, bold)
+        write(canvas, rate(), x + number - measure(rate(), dp(17f), bold), base, dp(17f), accent.primary.toArgb(), bold)
         write(canvas, "FPS", x + number + dp(5f), base, dp(9f), SOFT, bold)
     }
 
@@ -411,7 +474,7 @@ class PerformanceHud(context: Context) : View(context) {
             val y = top + height - height * (times[i] / highest)
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
-        line.color = AMBER
+        line.color = accent.primary.toArgb()
         line.strokeWidth = dp(1.2f)
         canvas.drawPath(path, line)
     }
@@ -425,7 +488,7 @@ class PerformanceHud(context: Context) : View(context) {
         if (shown(HudItem.FPS)) {
             val number = rateWidth(dp(16f))
             parts.add(Part(number + dp(4f) + measure("FPS", dp(8.5f), bold)) { c, x, base ->
-                write(c, rate(), x + number - measure(rate(), dp(16f), bold), base, dp(16f), AMBER, bold)
+                write(c, rate(), x + number - measure(rate(), dp(16f), bold), base, dp(16f), accent.primary.toArgb(), bold)
                 write(c, "FPS", x + number + dp(4f), base, dp(8.5f), SOFT, bold)
             })
         }
@@ -505,7 +568,7 @@ class PerformanceHud(context: Context) : View(context) {
             var used = 0f
             if (shown(HudItem.FPS)) {
                 val number = rateWidth(dp(24f))
-                write(canvas, rate(), left + number - measure(rate(), dp(24f), bold), base, dp(24f), AMBER, bold)
+                write(canvas, rate(), left + number - measure(rate(), dp(24f), bold), base, dp(24f), accent.primary.toArgb(), bold)
                 used = number + dp(5f) + write(canvas, "FPS", left + number + dp(5f), base, dp(10f), SOFT, bold)
             }
             val aside = listOfNotNull(
@@ -557,11 +620,9 @@ class PerformanceHud(context: Context) : View(context) {
         private const val GIB = 1024f * 1024f * 1024f
         private const val INK = 0xFFF5F5F7.toInt()
         private const val SOFT = 0xCCEBEBF0.toInt()
-        private const val AMBER = 0xFFFFAD66.toInt()
         private const val CPU = 0xFF8FB8FF.toInt()
         private const val GPU = 0xFFC9A2FF.toInt()
         private const val RAM = 0xFF7FDCC0.toInt()
-        private const val POWER = 0xFFFFD093.toInt()
         private const val COOL = 0xFF8EDB8E.toInt()
         private const val WARM = 0xFFFFC36B.toInt()
         private const val HOT = 0xFFFF7B72.toInt()

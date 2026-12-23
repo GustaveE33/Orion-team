@@ -14,22 +14,29 @@ import java.io.File
 class DeviceReadings(private val context: Context) {
 
     data class Reading(
-        /** The share of all cores used by this app's processes, the game among them. */
+        /** The share of all cores used by this app's processes. */
         val cpuLoad: Int?,
+        val shizukuCpuLoad: Int?,
         /** The mean clock of all processor cores, in MHz, and their mean highest clock. */
         val cpuMhz: Int?,
         val cpuMaxMhz: Int?,
-        /** GPU busy percent and clock: from Mali's hardware counters, or a sysfs node where the phone allows one. */
+        /** GPU busy percent and clock from local counters/nodes. */
         val gpuLoad: Int?,
+        val shizukuGpuLoad: Int?,
         val gpuMhz: Int?,
+        val shizukuGpuMhz: Int?,
         val gpuMaxMhz: Int?,
         val ramUsed: Long,
         val ramTotal: Long,
         val batteryPercent: Int?,
         val batteryCelsius: Float?,
-        /** The processor's and the GPU's own temperature, where the phone lets an app read a sensor of them. */
+        /** Processor and GPU temperature from unprivileged local sensors. */
         val cpuCelsius: Int? = null,
         val gpuCelsius: Int? = null,
+        val shizukuCpuCelsius: Int? = null,
+        val shizukuGpuCelsius: Int? = null,
+        /** The highest reported SoC-related sensor temperature from Shizuku. */
+        val socCelsius: Int? = null,
         /** What leaves the battery, in watts; null while charging. */
         val watts: Float?,
         val charging: Boolean,
@@ -38,6 +45,8 @@ class DeviceReadings(private val context: Context) {
         /** Whether this phone tells the GPU's load and clock at all, even while a value is still to come. */
         val gpuReadable: Boolean,
         val gpuClockReadable: Boolean,
+        val shizukuGpuReadable: Boolean,
+        val shizukuGpuClockReadable: Boolean,
     )
 
     private val activities = context.getSystemService(ActivityManager::class.java)
@@ -49,9 +58,16 @@ class DeviceReadings(private val context: Context) {
     private val mali = MaliGpuCounters()
     private val kgsl = KgslBusy()
     private val processes = ProcessCpu()
+    private val shizuku = ShizukuMetrics()
 
     private var lastGpuLoad: Int? = null
     private var lastCpuLoad: Int? = null
+    private var lastShizukuGpuLoad: Int? = null
+    private var lastShizukuCpuLoad: Int? = null
+    private var lastShizukuCpuTemp: Int? = null
+    private var lastShizukuGpuTemp: Int? = null
+    private var lastShizukuSocTemp: Int? = null
+    private var lastShizukuGpuMhz: Int? = null
     private var lastCpuMhz: Int? = null
     private var lastCelsius: Float? = null
     private var lastGpuMhz: Int? = null
@@ -60,7 +76,7 @@ class DeviceReadings(private val context: Context) {
     private var lastPercent: Int? = null
     private var lastWatts: Float? = null
 
-    fun read(): Reading {
+    fun read(items: Set<HudItem> = HudSettings.items("")): Reading {
         val memory = ActivityManager.MemoryInfo().also(activities::getMemoryInfo)
         val battery = batteryPower.read()
         val counters = mali.read()
@@ -68,22 +84,53 @@ class DeviceReadings(private val context: Context) {
         // Mali's counters, then the kernel's nodes, then (Adreno phones that hide those) the GPU's own work stamps
         val nodeLoad = if (counters == null) sensors.gpuLoad() else null
         val stampLoad = if (counters == null && nodeLoad == null) kgsl.read() else null
-        lastGpuLoad = (if (counters != null) counters.load else nodeLoad ?: stampLoad) ?: lastGpuLoad
+        val directGpuLoad = if (counters != null) counters.load else nodeLoad ?: stampLoad
         val nodeMhz = if (counters?.mhz == null) sensors.gpuMhz() else null
-        lastGpuMhz = counters?.mhz ?: nodeMhz ?: lastGpuMhz
-        lastCpuLoad = processes.read() ?: lastCpuLoad
+        val directGpuMhz = counters?.mhz ?: nodeMhz
+        lastGpuMhz = directGpuMhz ?: lastGpuMhz
+        val directCpuLoad = if (HudItem.CPU in items) processes.read() else null
         lastCpuMhz = mean((0 until cores).mapNotNull { number("/sys/devices/system/cpu/cpu$it/cpufreq/scaling_cur_freq") }) ?: lastCpuMhz
         lastCelsius = battery.celsius ?: lastCelsius
-        lastCpuTemp = sensors.cpuCelsius() ?: lastCpuTemp
-        lastGpuTemp = sensors.gpuCelsius() ?: lastGpuTemp
+        val directCpuTemp = sensors.cpuCelsius()
+        val directGpuTemp = sensors.gpuCelsius()
+        lastCpuTemp = directCpuTemp ?: lastCpuTemp
+        lastGpuTemp = directGpuTemp ?: lastGpuTemp
         lastPercent = battery.percent ?: lastPercent
         lastWatts = battery.watts
+        val needCpu = HudItem.SHIZUKU_CPU in items
+        val needGpu = HudItem.SHIZUKU_GPU in items
+        val needGpuClock = HudItem.SHIZUKU_GPU_CLOCK in items
+        val needCpuTemp = HudItem.CPU_TEMP in items
+        val needGpuTemp = HudItem.GPU_TEMP in items
+        val needThermals = needCpuTemp || needGpuTemp || HudItem.SOC_TEMP in items
+        if (ShizukuAccess.hasPermission()) {
+            val privileged = shizuku.read(needCpu, needGpu, needGpuClock, needThermals)
+            lastShizukuCpuLoad = if (needCpu) privileged?.cpuLoad ?: lastShizukuCpuLoad else null
+            lastShizukuGpuLoad = if (needGpu) privileged?.gpuLoad ?: lastShizukuGpuLoad else null
+            lastShizukuGpuMhz = if (needGpuClock) privileged?.gpuMhz ?: lastShizukuGpuMhz else null
+            lastShizukuCpuTemp = if (needThermals) privileged?.cpuCelsius ?: lastShizukuCpuTemp else null
+            lastShizukuGpuTemp = if (needThermals) privileged?.gpuCelsius ?: lastShizukuGpuTemp else null
+            lastShizukuSocTemp = if (needThermals) privileged?.socCelsius ?: lastShizukuSocTemp else null
+        } else {
+            shizuku.close()
+            lastShizukuCpuLoad = null
+            lastShizukuGpuLoad = null
+            lastShizukuGpuMhz = null
+            lastShizukuCpuTemp = null
+            lastShizukuGpuTemp = null
+            lastShizukuSocTemp = null
+        }
+        lastGpuLoad = directGpuLoad ?: lastGpuLoad
+        lastCpuLoad = directCpuLoad ?: lastCpuLoad
         return Reading(
             cpuLoad = lastCpuLoad,
+            shizukuCpuLoad = lastShizukuCpuLoad.takeIf { needCpu },
             cpuMhz = lastCpuMhz,
             cpuMaxMhz = cpuMax,
             gpuLoad = lastGpuLoad,
+            shizukuGpuLoad = lastShizukuGpuLoad.takeIf { needGpu },
             gpuMhz = lastGpuMhz,
+            shizukuGpuMhz = lastShizukuGpuMhz.takeIf { needGpuClock },
             gpuMaxMhz = counters?.maxMhz,
             ramUsed = memory.totalMem - memory.availMem,
             ramTotal = memory.totalMem,
@@ -91,11 +138,16 @@ class DeviceReadings(private val context: Context) {
             batteryCelsius = lastCelsius,
             cpuCelsius = lastCpuTemp,
             gpuCelsius = lastGpuTemp,
+            shizukuCpuCelsius = lastShizukuCpuTemp.takeIf { needCpuTemp },
+            shizukuGpuCelsius = lastShizukuGpuTemp.takeIf { needGpuTemp },
+            socCelsius = lastShizukuSocTemp,
             watts = lastWatts,
             charging = battery.charging,
             thermal = if (Build.VERSION.SDK_INT >= 29) power.currentThermalStatus else 0,
-            gpuReadable = counters != null || sensors.hasLoad || kgsl.usable,
-            gpuClockReadable = counters != null || sensors.hasClock,
+            gpuReadable = counters != null || sensors.hasLoad || kgsl.usable || lastGpuLoad != null,
+            gpuClockReadable = counters != null || sensors.hasClock || lastGpuMhz != null,
+            shizukuGpuReadable = needGpu && ShizukuAccess.hasPermission(),
+            shizukuGpuClockReadable = needGpuClock && ShizukuAccess.hasPermission(),
         )
     }
 
@@ -105,6 +157,7 @@ class DeviceReadings(private val context: Context) {
     fun close() {
         mali.close()
         kgsl.close()
+        shizuku.close()
     }
 
     private fun number(path: String): Long? = try {

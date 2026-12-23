@@ -96,7 +96,7 @@ public class RangeScroller {
         isActionDown = true;
         binding = getBindingByPosition(x, y);
         pressedKey = getIndexByPosition(x, y);
-        inputControlsView.invalidate();
+        inputControlsView.invalidateControlState();
         touchTime = System.currentTimeMillis();
         lastPosition = element.getOrientation() == 0 ? x : y;
         element.setBinding(Binding.NONE);
@@ -129,7 +129,7 @@ public class RangeScroller {
                 if (scrollOffset < 0) scrollOffset = scrollSize + scrollOffset;
 
                 lastPosition = position;
-                inputControlsView.invalidate();
+                inputControlsView.invalidateControlState();
             }
         }
     }
@@ -146,6 +146,6 @@ public class RangeScroller {
         }
         isActionDown = false;
         pressedKey = -1;
-        inputControlsView.invalidate();
+        inputControlsView.invalidateControlState();
     }
 }

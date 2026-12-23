@@ -535,6 +535,11 @@ Java_com_orion_emu_widget_XServerView_nativeUpdateControls(JNIEnv *env, jobject 
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_orion_emu_widget_XServerView_nativeSetControlsThumb(JNIEnv *env, jobject thiz, jfloat x, jfloat y, jfloat radius, jfloat alpha, jboolean visible) {
+    renderer.setControlsThumb(x, y, radius, alpha, visible);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_orion_emu_widget_XServerView_nativeShowControls(JNIEnv *env, jobject thiz, jboolean shown) {
     renderer.showControls(shown);
 }

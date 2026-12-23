@@ -1491,11 +1491,27 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             message = "A game's files are being moved. Play when that is done."
             return
         }
-        task(if (game.steamApp != null) "Getting Steam ready…" else null) {
-            // a version of DXVK, VKD3D or Box64 that was chosen but never downloaded is fetched first, with what it is said
-            try { library.launch(activity, game) { working = it } } finally { working = null }
+        task(null) {
+            val wantsMic = io { library.microphoneWanted(game) }
+            val needsAsk = wantsMic &&
+                activity.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                activity is Host
+            if (!needsAsk) {
+                startGame(activity, game, micOff = false)
+            } else {
+                (activity as Host).requestMicrophone { allowed -> startGame(activity, game, micOff = !allowed) }
+            }
         }
     }
+
+    private fun startGame(activity: Activity, game: Game, micOff: Boolean) {
+        task(if (game.steamApp != null) "Getting Steam ready…" else null) {
+            // a version of DXVK, VKD3D or Box64 that was chosen but never downloaded is fetched first, with what it is said
+            try { library.launch(activity, game, micOff = micOff) { working = it } } finally { working = null }
+        }
+    }
+
+    fun changePath(game: Game, picked: File) = task(null) { io { library.relink(game, picked) } }
 
     fun saveSettings(game: Game, before: GameSettings, after: GameSettings) = task(null) { io { library.saveSettings(game, before, after) } }
 

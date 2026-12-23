@@ -175,7 +175,7 @@ fun ControllerScreen(model: LibraryViewModel, layoutId: Int, controller: String,
                 }
             }
             items(bound, key = { it.input }) { one ->
-                val glow by animateColorAsState(if (lit == one.input) Color(0x40FFA24A) else Color.Transparent, label = "pressed")
+                val glow by animateColorAsState(if (lit == one.input) Amber.copy(alpha = 0.25f) else Color.Transparent, label = "pressed")
                 SettingsGroup(null, wide) {
                     SettingRow(
                         inputName(one.input), Modifier.background(glow), value = actionName(one.binding),

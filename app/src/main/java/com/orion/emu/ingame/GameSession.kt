@@ -21,6 +21,8 @@ data class Controls(
     val mouseSpeed: Float = 1f,
     /** Whether the game's rumble makes this phone vibrate (a controller's own motors are not touched by it). */
     val phoneRumble: Boolean = true,
+    /** Whether touch control visuals stay static during input to avoid redraw work. */
+    val performanceMode: Boolean = false,
 )
 
 /** Frame generation. [mode]: 0 automatic (as many as the display can show, up to [multiplier]), 1 fixed multiplier, 2 target frame rate. */
@@ -69,6 +71,7 @@ interface GameSession {
     fun setButtonsShown(shown: Boolean)
     fun setAutoHide(on: Boolean)
     fun setHaptics(on: Boolean)
+    fun setPerformanceMode(on: Boolean)
     fun setPhoneRumble(on: Boolean)
     fun setMenuByController(on: Boolean)
     fun setHideTouchOnExternal(on: Boolean)

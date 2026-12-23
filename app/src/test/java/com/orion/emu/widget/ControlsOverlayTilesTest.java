@@ -2,6 +2,8 @@ package com.orion.emu.widget;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -34,5 +36,12 @@ public class ControlsOverlayTilesTest {
         int[] b = ControlsOverlay.tiles(new int[] { 100, 700, 300, 900, 2000, 800, 2200, 1000 }, 2400, 1080);
         assertArrayEquals(new int[] { 100, 700, 200, 200, 2000, 800, 200, 200 }, a);
         assertArrayEquals(a, b);
+    }
+
+    @Test
+    public void movingRedrawsAreThrottledButUrgentFeedbackIsNot() {
+        assertTrue(ControlsOverlay.shouldThrottle(20, false));
+        assertFalse(ControlsOverlay.shouldThrottle(20, true));
+        assertFalse(ControlsOverlay.shouldThrottle(33, false));
     }
 }

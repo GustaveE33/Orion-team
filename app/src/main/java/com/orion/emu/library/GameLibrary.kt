@@ -432,12 +432,12 @@ class GameLibrary(context: Context) {
     }
 
     /** Points a game at its program's new place. */
-    internal fun retarget(game: Game, program: File, cameFrom: String?) {
+    internal fun retarget(game: Game, program: File, cameFrom: String?, from: String = program.name) {
         val container = checkNotNull(ContainerManager(app).getContainerById(game.containerId)) { "The game's container is not there" }
         val dos = reach(container, program)
         var found = false
         val text = game.shortcut.readLines().joinToString("") { line ->
-            val next = DosPaths.retargeted(line, program.name, dos)
+            val next = DosPaths.retargeted(line, from, dos)
             if (next != null) found = true
             (next ?: line) + "\n"
         }
@@ -446,6 +446,27 @@ class GameLibrary(context: Context) {
         part.writeText(text)
         check(part.renameTo(game.shortcut)) { "The game's shortcut could not be saved" }
         store.update(game.id) { it.copy(program = program.absolutePath, cameFrom = cameFrom) }
+    }
+
+    /** Points a game at the program the player picked, whether or not the old one is still there. */
+    internal fun relink(game: Game, picked: File) {
+        check(picked.isFile) { "The file is not there" }
+        check(game.shortcut.isFile) { "Orion cannot rewrite this game's shortcut" }
+        val from = checkNotNull(storedName(game)) { "The game's shortcut does not name a program" }
+        retarget(game, picked.absoluteFile, cameFrom = store.read(game.id).cameFrom, from = from)
+    }
+
+    /** The program file name the game's shortcut starts, read from its Exec line. */
+    internal fun storedName(game: Game): String? {
+        val line = game.shortcut.readLines().firstOrNull { it.startsWith("Exec=") && it.contains("wine ") } ?: return null
+        val start = line.lastIndexOf("wine ")
+        val raw = line.substring(start + "wine ".length)
+        val end = Regex("""(?i)\.(exe|bat|cmd|msi|lnk)""").findAll(raw).lastOrNull()?.range?.last ?: return null
+        return raw.substring(0, end + 1)
+            .replace(Regex("""\\+ """), " ")
+            .replace(Regex("""\\+"""), "/")
+            .substringAfterLast('/')
+            .trim('"')
     }
 
     /** Deletes the game's folder for good and takes its card out. The folder is looked at again first. */
@@ -791,7 +812,17 @@ class GameLibrary(context: Context) {
         else "Orion needs file access to see the program."
     }
 
-    suspend fun launch(activity: Activity, game: Game, wait: (String) -> Unit = {}) {
+    fun microphoneWanted(game: Game): Boolean {
+        val shortcut = shortcutOf(game) ?: return false
+        val audioDriver = shortcut.getExtra("audioDriver", shortcut.container.audioDriver)
+        if (audioDriver != "directaudio" || !DirectAudioSupport.isSupported(app, shortcut.container.wineVersion)) return false
+        val own = Parts.read("envVars", shortcut.getExtra("envVars", ""))
+        val value = own["BANNER_AUDIO_DIRECT_MIC"]
+            ?: Parts.read("envVars", shortcut.container.envVars)["BANNER_AUDIO_DIRECT_MIC"]
+        return value == "1"
+    }
+
+    suspend fun launch(activity: Activity, game: Game, micOff: Boolean = false, wait: (String) -> Unit = {}) {
         val (shortcut, steam) = withContext(Dispatchers.IO) {
             val shortcut = shortcutOf(game) ?: return@withContext null
             // what the container is set to may be a version that was never downloaded: it comes now, or the game does not start
@@ -816,6 +847,7 @@ class GameLibrary(context: Context) {
             putExtra("shortcut_name", game.name)
             putExtra("disableXinput", shortcut.getExtra("disableXinput", "0"))
             if (steam) putExtra(SteamPlay.INTENT_PREPARED, true)
+            putExtra("mic_off", micOff)
         })
     }
 

@@ -1,5 +1,10 @@
 package com.orion.emu.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.layout.Row
 import com.orion.emu.core.StringUtils
 import com.orion.emu.library.OrionFolder
@@ -20,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import com.orion.emu.i18n.Text
 import com.orion.emu.i18n.counted
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -33,6 +39,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.orion.emu.hud.ShizukuAccess
+import rikka.shizuku.Shizuku
+
+private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
+
+private fun openShizuku(context: android.content.Context) {
+    val manager = context.packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE)
+    if (manager != null) {
+        context.startActivity(manager)
+        return
+    }
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/")))
+    } catch (error: ActivityNotFoundException) {
+        Toast.makeText(context, "Install Shizuku to enable system readings", Toast.LENGTH_SHORT).show()
+    }
+}
 
 /** What the Steam line says under its name: how to begin, or what the signed-in account has. */
 private fun steamLine(steam: SteamModel): String {
@@ -49,12 +75,19 @@ fun SettingsScreen(model: LibraryViewModel, host: Host, landscape: Boolean, padd
     var online by remember { mutableStateOf(model.library.onlineArt) }
     var trailers by remember { mutableIntStateOf(model.library.trailers) }
     var sky by remember { mutableStateOf(false) }
+    var choosingAccent by remember { mutableStateOf(false) }
+    var choosingLook by remember { mutableStateOf(false) }
     var credits by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
     var reporting by remember { mutableStateOf(false) }
     var logRevision by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var accent by remember { mutableStateOf(savedAccent(context)) }
+    var look by remember { mutableStateOf(savedLook(context)) }
+    var shizukuRunning by remember { mutableStateOf(false) }
+    var shizukuGranted by remember { mutableStateOf(false) }
     val logs = remember(logRevision) { File(OrionFolder(context).path(), "logs").listFiles { file -> file.isFile }.orEmpty().toList() }
     val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty() }
 
@@ -63,6 +96,37 @@ fun SettingsScreen(model: LibraryViewModel, host: Host, landscape: Boolean, padd
     val epic: EpicModel = viewModel()
     val installs by SteamDownloads.installs.collectAsState()
     LaunchedEffect(installs) { steam.reload() }
+    DisposableEffect(context, lifecycleOwner) {
+        val refresh = {
+            shizukuRunning = ShizukuAccess.isRunning()
+            shizukuGranted = shizukuRunning && ShizukuAccess.hasPermission()
+        }
+        val binderReceived = Shizuku.OnBinderReceivedListener { refresh() }
+        val binderDead = Shizuku.OnBinderDeadListener {
+            shizukuRunning = false
+            shizukuGranted = false
+        }
+        val permissionResult = Shizuku.OnRequestPermissionResultListener { requestCode, result ->
+            if (requestCode == ShizukuAccess.REQUEST_CODE) {
+                shizukuRunning = ShizukuAccess.isRunning()
+                shizukuGranted = shizukuRunning && result == PackageManager.PERMISSION_GRANTED
+            }
+        }
+        val lifecycleObserver = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refresh()
+        }
+        Shizuku.addBinderReceivedListener(binderReceived)
+        Shizuku.addBinderDeadListener(binderDead)
+        Shizuku.addRequestPermissionResultListener(permissionResult)
+        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
+        refresh()
+        onDispose {
+            Shizuku.removeBinderReceivedListener(binderReceived)
+            Shizuku.removeBinderDeadListener(binderDead)
+            Shizuku.removeRequestPermissionResultListener(permissionResult)
+            lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+        }
+    }
 
     val list = rememberLazyListState()
     PinnedPage(padding, scrolled = { list.canScrollBackward }, header = { ScreenTitle("Settings", modifier = Modifier.widthIn(max = 620.dp)) }) { inner ->
@@ -121,6 +185,37 @@ fun SettingsScreen(model: LibraryViewModel, host: Host, landscape: Boolean, padd
             }
         }
         item {
+            SettingsGroup("Look", Modifier.widthIn(max = 620.dp)) {
+                SettingRow("Theme", value = look.title, onClick = { choosingLook = true }, icon = Icons.Palette)
+                SettingRow("Color", value = accent.title, onClick = { choosingAccent = true }, icon = Icons.Drop)
+            }
+        }
+        item {
+            SettingsGroup("Shizuku features", Modifier.widthIn(max = 620.dp)) {
+                val status = when {
+                    shizukuGranted -> "Connected"
+                    shizukuRunning -> "Grant access"
+                    else -> "Not paired"
+                }
+                val detail = when {
+                    shizukuGranted -> "System load and temperature readings are available"
+                    shizukuRunning -> "Tap to allow Orion to read system metrics"
+                    else -> "Pair Shizuku with wireless debugging to unlock new features"
+                }
+                SettingRow(
+                    "Connect to Shizuku",
+                    detail = detail,
+                    value = status,
+                    onClick = {
+                        if (shizukuRunning && !shizukuGranted) Shizuku.requestPermission(ShizukuAccess.REQUEST_CODE)
+                        else openShizuku(context)
+                    },
+                    mark = Mark.SHIZUKU,
+                    iconLit = shizukuGranted,
+                )
+            }
+        }
+        item {
             SettingsGroup("Privacy and security", Modifier.widthIn(max = 620.dp)) {
                 SettingRow("What Orion shares", detail = if (com.orion.emu.library.Reports.available) "No account, no ads, no tracking; crash reports only if you agree" else "No account, no ads, no tracking", onClick = { sharing = true }, icon = Icons.Shield)
                 if (com.orion.emu.library.Reports.available) SettingRow(
@@ -162,6 +257,36 @@ fun SettingsScreen(model: LibraryViewModel, host: Host, landscape: Boolean, padd
         }
     }
 
+    }
+
+    if (choosingLook) GlassDialog("Theme", { choosingLook = false }) {
+        OrionLook.entries.forEach { option ->
+            SettingRow(
+                option.title,
+                detail = option.description,
+                onClick = {
+                    look = option
+                    chooseLook(context, option)
+                    choosingLook = false
+                },
+                trailing = { Tick(look == option) },
+            )
+        }
+    }
+
+    if (choosingAccent) GlassDialog("Color", { choosingAccent = false }) {
+        OrionAccent.entries.forEach { option ->
+            SettingRow(
+                option.title,
+                detail = option.description,
+                onClick = {
+                    accent = option
+                    chooseAccent(context, option)
+                    choosingAccent = false
+                },
+                trailing = { Tick(accent == option) },
+            )
+        }
     }
 
     if (sky) SkyDialog { sky = false }
