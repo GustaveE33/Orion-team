@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Rewrites the app data path built into the bundled archives for the com.orion.emu package.
+"""Rewrites the app data path built into the bundled archives for the com.orion.mod package.
 
-The rootfs and a few libraries were built with /data/data/com.winlator.cmod/files/imagefs.
-"com.orion.emu" is four characters shorter than "com.winlator.cmod", so inside files the old
-text "com.winlator.cmod/" is replaced by "com.orion.emu/././": the same length (ELF string
-tables stay valid) and the same directory. Symbolic link targets are rewritten without padding.
+The rootfs and a few libraries were built with /data/data/com.winlator.cmod/files/imagefs or
+com.orion.emu. Both are rewritten in place to com.orion.mod (exact same length for files via
+com.winlator.cmod/ -> com.orion.mod/././ and com.orion.emu -> com.orion.mod so ELF string tables
+stay valid and the same directory is resolved). Symbolic link targets are rewritten without padding.
 
 Paths with the older "com.winlator" package are left alone: no build of this app can reach
 that folder, so nothing reads them successfully today.
@@ -32,12 +32,16 @@ import zstandard
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(ROOT, "app", "src", "main", "assets")
 
-OLD = b"com.winlator.cmod"
-OLD_IN_FILE = b"com.winlator.cmod/"
-NEW_IN_FILE = b"com.orion.emu/././"
-OLD_LINK = "com.winlator.cmod"
-NEW_LINK = "com.orion.emu"
-assert len(OLD_IN_FILE) == len(NEW_IN_FILE)
+RULES = [
+    (b"com.winlator.cmod/", b"com.orion.mod/././"),
+    (b"com.orion.emu", b"com.orion.mod"),
+]
+LINK_RULES = [
+    ("com.winlator.cmod", "com.orion.mod"),
+    ("com.orion.emu", "com.orion.mod"),
+]
+for _old, _new in RULES:
+    assert len(_old) == len(_new)
 
 IMAGEFS_URL = "https://github.com/GunaCharanTeja/Winlator-Extras/releases/download/Sd/imagefs.tzst"
 IMAGEFS_SHA256 = "0c8c6c1c7653766323378f3294be6618392075bd354d50b2416a534a6e231620"
@@ -70,17 +74,24 @@ def repath(source, target):
                     tarfile.open(fileobj=writer, mode="w|", format=tarfile.GNU_FORMAT) as dst:
                 for member in src:
                     if member.issym() or member.islnk():
-                        if OLD_LINK in member.linkname:
-                            member.linkname = member.linkname.replace(OLD_LINK, NEW_LINK)
+                        updated_link = member.linkname
+                        for old_link, new_link in LINK_RULES:
+                            updated_link = updated_link.replace(old_link, new_link)
+                        if updated_link != member.linkname:
+                            member.linkname = updated_link
                             links += 1
                         dst.addfile(member)
                     elif member.isfile():
                         data = src.extractfile(member).read()
-                        count = data.count(OLD)
+                        count = 0
+                        if b"com.winlator.cmod" in data and b"com.winlator.cmod/" not in data:
+                            raise SystemExit(f"{source}: {member.name} has com.winlator.cmod without a following '/'")
+                        for old_bytes, new_bytes in RULES:
+                            c = data.count(old_bytes)
+                            if c:
+                                data = data.replace(old_bytes, new_bytes)
+                                count += c
                         if count:
-                            if data.count(OLD_IN_FILE) != count:
-                                raise SystemExit(f"{source}: {member.name} has the old name without a following '/'")
-                            data = data.replace(OLD_IN_FILE, NEW_IN_FILE)
                             files += 1
                             hits += count
                         assert len(data) == member.size

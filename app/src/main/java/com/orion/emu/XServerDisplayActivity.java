@@ -2212,7 +2212,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
             if (!com.orion.emu.core.Packs.exists(this, pack)) continue;
             if (firstTimeBoot || com.orion.emu.library.AppliedPacks.outdated(this, rootDir, pack)) {
                 Log.d("XServerDisplayActivity", (firstTimeBoot ? "First time container boot" : "Newer pack") + ", unpacking " + pack);
-                TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, pack, rootDir);
+                TarCompressorUtils.extractAndFix(TarCompressorUtils.Type.ZSTD, this, pack, rootDir);
                 com.orion.emu.library.AppliedPacks.mark(this, rootDir, pack);
             }
         }

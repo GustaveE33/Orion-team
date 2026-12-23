@@ -78,7 +78,7 @@ public class PulseAudioComponent extends EnvironmentComponent {
     
     private void extractFromAssets(File workingDir) {
         Log.d("PulseAudioComponent", "Extracting PulseAudio assets");
-        TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context, "pulseaudio.tzst", workingDir);
+        TarCompressorUtils.extractAndFix(TarCompressorUtils.Type.ZSTD, context, "pulseaudio.tzst", workingDir);
     }
 
     private int execPulseAudio() {

@@ -270,6 +270,7 @@ public class ContainerManager {
         WineInfo wineInfo = WineInfo.fromIdentifier(context, contentsManager, wineVersion);
         String containerPattern = wineVersion + "_container_pattern.tzst";
         boolean result = TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context, containerPattern, containerDir, onExtractFileListener);
+        if (result) OldPaths.fix(containerDir);
 
         // a downloaded Wine brings its own Windows folder
         if (!result) {

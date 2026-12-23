@@ -274,7 +274,7 @@ object VulkanWrappers {
                     if (!part.renameTo(target)) throw IOException("Could not put the ${wrapper.title} wrapper in place")
                 }
             }
-        } else TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context, id, root)
+        } else TarCompressorUtils.extractAndFix(TarCompressorUtils.Type.ZSTD, context, id, root)
         if (wrapper.pack == null) AppliedPacks.mark(context, root, id) else note(root, wrapper.id)
         if (wrapper.pack == null) forget(root)
     }

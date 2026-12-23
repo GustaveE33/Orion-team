@@ -69,13 +69,13 @@ android {
     buildToolsVersion "35.0.0"
 
     defaultConfig {
-        applicationId "com.orion.emu"
+        applicationId "com.orion.mod"
         minSdkVersion 28
         // We’re preserving Winlator’s request to keep targetSdkVersion at 28
         targetSdkVersion 28
 
-        versionCode 30
-        versionName "1.0.0-beta.4"
+        versionCode 31
+        versionName "1.0.0-beta.5"
 
         // External native build from Winlator
         externalNativeBuild {
