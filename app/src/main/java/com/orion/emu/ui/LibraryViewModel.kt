@@ -68,6 +68,7 @@ import com.orion.emu.steam.SteamDownloads
 import com.orion.emu.steam.SteamLibrary
 import com.orion.emu.steam.SteamPlay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -915,6 +916,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private val wantedArt = LinkedHashSet<String>()
     /** Tiles the grid is showing now, filled and emptied by the tiles themselves. */
     private val onScreen = LinkedHashSet<String>()
+    private var batch: kotlinx.coroutines.Deferred<Unit>? = null
+    private val reading = Mutex()
     private val saveModels = HashMap<String, SaveModel>()
     private val clouds = HashMap<String, CloudModel>()
     private val writing = Mutex()
@@ -1267,7 +1270,21 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         } finally {
             fetching.remove(id)
         }
-        reload()
+        reloadSoon()
+    }
+
+    /**
+     * Lookups that end close together share one reading of the library, so the grid is not rebuilt for each. Returns
+     * when what the caller brought is on screen.
+     */
+    private suspend fun reloadSoon() {
+        val next = batch ?: viewModelScope.async {
+            kotlinx.coroutines.delay(200)
+            // whoever comes from here on waits for the next reading
+            batch = null
+            reading.withLock { reload() }
+        }.also { batch = it }
+        next.await()
     }
 
     private fun task(label: String?, work: suspend () -> Unit) {

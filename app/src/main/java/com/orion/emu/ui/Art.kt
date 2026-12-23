@@ -53,6 +53,8 @@ fun GameArt(
         else {
             val context = LocalContext.current
             val key = "${picture.file.path}#${picture.version}"
+            // what this place showed last stays up while a newer picture of the same kind is read
+            var shown by remember(picture.file.path) { mutableStateOf<String?>(null) }
             val request = remember(key) {
                 // a picture's file is named after what it is
                 val cuts = when (picture.file.name) {
@@ -60,10 +62,12 @@ fun GameArt(
                     "hero" -> listOf(CutFrame, CutEmpty)
                     else -> listOf(CutFrame)
                 }
-                ImageRequest.Builder(context).data(picture.file).memoryCacheKey(key).placeholderMemoryCacheKey(key)
-                    .transformations(cuts).crossfade(220).build()
+                ImageRequest.Builder(context).data(picture.file).memoryCacheKey(key).placeholderMemoryCacheKey(shown ?: key)
+                    .transformations(cuts).crossfade(320).build()
             }
-            AsyncImage(request, title, Modifier.fillMaxSize(), contentScale = scale, alignment = alignment)
+            // the lettered face stays under a cover until the cover is there, so the tile is never empty in between
+            if (shown == null && picture.file.name != "logo") Placeholder(title, showTitle)
+            AsyncImage(request, title, Modifier.fillMaxSize(), contentScale = scale, alignment = alignment, onSuccess = { shown = key })
         }
     }
 }
