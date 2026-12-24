@@ -30,10 +30,34 @@ jobs:
           distribution: 'temurin'
           cache: gradle
       - run: chmod +x gradlew
+      - name: Restore the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ORION_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ORION_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ORION_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ORION_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/orion.jks"
+            {
+              echo "storeFile=$RUNNER_TEMP/orion.jks"
+              echo "storePassword=$KEYSTORE_PASSWORD"
+              echo "keyAlias=$KEY_ALIAS"
+              echo "keyPassword=$KEY_PASSWORD"
+            } > "$RUNNER_TEMP/keystore.properties"
+          fi
       - name: Unit tests and Smooth build
         env:
+          ORION_KEYSTORE_PROPS: ${{ runner.temp }}/keystore.properties
           ORION_SGDB_KEY: ${{ secrets.ORION_SGDB_KEY }}
+          ORION_MANIFEST_URLS: ${{ secrets.ORION_MANIFEST_URLS }}
+          ORION_MANIFEST_KEYS: ${{ secrets.ORION_MANIFEST_KEYS }}
+          ORION_MANIFEST_CHANNEL: ${{ vars.ORION_MANIFEST_CHANNEL || 'beta' }}
+          ORION_REPORT_URL: ${{ vars.ORION_REPORT_URL }}
         run: ./gradlew testDebugUnitTest assembleSmooth
+      - name: Remove the key from the runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/orion.jks" "$RUNNER_TEMP/keystore.properties"
       - uses: actions/upload-artifact@v4
         with:
           name: app-smooth
@@ -69,22 +93,11 @@ jobs:
           KEY_ALIAS: ${{ secrets.ORION_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ORION_KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/orion.jks"
-          else
-            echo "ORION_KEYSTORE_BASE64 is not set; generating a temporary signing key"
-            KEYSTORE_PASSWORD="orionmod-temp-password"
-            KEY_ALIAS="orion-mod"
-            KEY_PASSWORD="$KEYSTORE_PASSWORD"
-            keytool -genkeypair \
-              -keystore "$RUNNER_TEMP/orion.jks" \
-              -storetype PKCS12 \
-              -alias "$KEY_ALIAS" \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass "$KEYSTORE_PASSWORD" \
-              -keypass "$KEY_PASSWORD" \
-              -dname "CN=Orion Mod, O=Orion, C=US"
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "ORION_KEYSTORE_BASE64 is not set; refusing to sign a release with a random key" >&2
+            exit 1
           fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/orion.jks"
           {
             echo "storeFile=$RUNNER_TEMP/orion.jks"
             echo "storePassword=$KEYSTORE_PASSWORD"
@@ -94,7 +107,6 @@ jobs:
       - name: Build the release APK
         env:
           ORION_KEYSTORE_PROPS: ${{ runner.temp }}/keystore.properties
-          # This fork bakes its beta manifest URL in app/build.gradle and skips key pinning unless ORION_MANIFEST_KEYS is provided.
           ORION_MANIFEST_URLS: ${{ secrets.ORION_MANIFEST_URLS }}
           ORION_MANIFEST_KEYS: ${{ secrets.ORION_MANIFEST_KEYS }}
           ORION_MANIFEST_CHANNEL: ${{ vars.ORION_MANIFEST_CHANNEL || 'beta' }}
