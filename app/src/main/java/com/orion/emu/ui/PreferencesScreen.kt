@@ -74,6 +74,10 @@ fun PreferencesScreen(model: LibraryViewModel, host: Host) {
     var languages by remember { mutableStateOf(false) }
     var reinstall by remember { mutableStateOf(false) }
     var path by remember { mutableStateOf(folder.path()) }
+    var choosingAccent by remember { mutableStateOf(false) }
+    var choosingLook by remember { mutableStateOf(false) }
+    var accent by remember { mutableStateOf(savedAccent(context)) }
+    var look by remember { mutableStateOf(savedLook(context)) }
     var fontRevision by remember { mutableIntStateOf(0) }
     var removingFont by remember { mutableStateOf<String?>(null) }
     val fonts = remember(fontRevision, model.packageRevision) { MidiManager.getSoundFontDir(context).listFiles().orEmpty().map { it.name }.sorted() }
@@ -126,6 +130,12 @@ fun PreferencesScreen(model: LibraryViewModel, host: Host) {
                         onClick = { sounds = !sounds; Feel.setSounds(context, sounds) },
                         trailing = { Toggle(sounds) { sounds = it; Feel.setSounds(context, it) } },
                     )
+                }
+            }
+            item {
+                SettingsGroup("Look", wide) {
+                    SettingRow("Theme", value = look.title, onClick = { choosingLook = true }, icon = Icons.Palette)
+                    SettingRow("Color", value = accent.title, onClick = { choosingAccent = true }, icon = Icons.Drop)
                 }
             }
             item {
@@ -213,6 +223,36 @@ fun PreferencesScreen(model: LibraryViewModel, host: Host) {
                     SettingRow("Reinstall system files", detail = "Unpacks Orion's Linux files again", icon = Icons.Sync, onClick = { reinstall = true })
                 }
             }
+        }
+    }
+
+    if (choosingLook) GlassDialog("Theme", { choosingLook = false }) {
+        OrionLook.entries.forEach { option ->
+            SettingRow(
+                option.title,
+                detail = option.description,
+                onClick = {
+                    look = option
+                    chooseLook(context, option)
+                    choosingLook = false
+                },
+                trailing = { Tick(look == option) },
+            )
+        }
+    }
+
+    if (choosingAccent) GlassDialog("Color", { choosingAccent = false }) {
+        OrionAccent.entries.forEach { option ->
+            SettingRow(
+                option.title,
+                detail = option.description,
+                onClick = {
+                    accent = option
+                    chooseAccent(context, option)
+                    choosingAccent = false
+                },
+                trailing = { Tick(accent == option) },
+            )
         }
     }
 

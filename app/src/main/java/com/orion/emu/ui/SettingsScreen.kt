@@ -82,8 +82,6 @@ fun SettingsScreen(model: LibraryViewModel, host: Host, landscape: Boolean, padd
     var online by remember { mutableStateOf(model.library.onlineArt) }
     var trailers by remember { mutableIntStateOf(model.library.trailers) }
     var sky by remember { mutableStateOf(false) }
-    var choosingAccent by remember { mutableStateOf(false) }
-    var choosingLook by remember { mutableStateOf(false) }
     var credits by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
@@ -96,8 +94,6 @@ fun SettingsScreen(model: LibraryViewModel, host: Host, landscape: Boolean, padd
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var accent by remember { mutableStateOf(savedAccent(context)) }
-    var look by remember { mutableStateOf(savedLook(context)) }
     var shizukuRunning by remember { mutableStateOf(false) }
     var shizukuGranted by remember { mutableStateOf(false) }
     val losslessStatus = remember(losslessRevision) { LosslessManager.status(context) }
@@ -199,12 +195,6 @@ fun SettingsScreen(model: LibraryViewModel, host: Host, landscape: Boolean, padd
             }
         }
         item {
-            SettingsGroup("Look", Modifier.widthIn(max = 620.dp)) {
-                SettingRow("Theme", value = look.title, onClick = { choosingLook = true }, icon = Icons.Palette)
-                SettingRow("Color", value = accent.title, onClick = { choosingAccent = true }, icon = Icons.Drop)
-            }
-        }
-        item {
             SettingsGroup("Shizuku features", Modifier.widthIn(max = 620.dp)) {
                 val status = when {
                     shizukuGranted -> "Connected"
@@ -271,36 +261,6 @@ fun SettingsScreen(model: LibraryViewModel, host: Host, landscape: Boolean, padd
         }
     }
 
-    }
-
-    if (choosingLook) GlassDialog("Theme", { choosingLook = false }) {
-        OrionLook.entries.forEach { option ->
-            SettingRow(
-                option.title,
-                detail = option.description,
-                onClick = {
-                    look = option
-                    chooseLook(context, option)
-                    choosingLook = false
-                },
-                trailing = { Tick(look == option) },
-            )
-        }
-    }
-
-    if (choosingAccent) GlassDialog("Color", { choosingAccent = false }) {
-        OrionAccent.entries.forEach { option ->
-            SettingRow(
-                option.title,
-                detail = option.description,
-                onClick = {
-                    accent = option
-                    chooseAccent(context, option)
-                    choosingAccent = false
-                },
-                trailing = { Tick(accent == option) },
-            )
-        }
     }
 
     if (sky) SkyDialog { sky = false }
