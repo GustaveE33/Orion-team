@@ -608,7 +608,7 @@ fun Toggle(checked: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) 
         onChange(!checked)
     }.clip(if (isM3Expressive) RoundedCornerShape(12.dp) else CircleShape).background(track)) {
         Box(
-            Modifier.offset(x = at, y = 4.dp)
+            Modifier.align(Alignment.CenterStart).offset(x = at)
                 .size(24.dp).then(if (isM3Expressive) Modifier else Modifier.shadow(4.dp, CircleShape)).clip(CircleShape)
                 .background(if (isM3Expressive && checked) OnAmber else Color.White),
         )
