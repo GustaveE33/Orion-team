@@ -156,6 +156,11 @@ fun SettingsScreen(model: LibraryViewModel, host: Host, landscape: Boolean, padd
             }
         }
         item {
+            SettingsGroup(null, Modifier.widthIn(max = 620.dp)) {
+                SettingRow("Orion settings", detail = "Playing, mouse, presets, sound and files", onClick = { model.open(Screen.Preferences) }, icon = Icons.Sliders)
+            }
+        }
+        item {
             SettingsGroup("Wine", Modifier.widthIn(max = 620.dp)) {
                 SettingRow(
                     "Containers", detail = "Create, copy, delete and set up",
@@ -163,7 +168,6 @@ fun SettingsScreen(model: LibraryViewModel, host: Host, landscape: Boolean, padd
                     icon = Icons.Wine,
                 )
                 SettingRow("Components", detail = "Wine, Direct3D, emulator and graphics packages", onClick = { model.open(Screen.Components) }, icon = Icons.Package)
-                SettingRow("Orion settings", detail = "Playing, mouse, presets, sound and files", onClick = { model.open(Screen.Preferences) }, icon = Icons.Sliders)
                 SettingRow("Frame Gen (Lossless.dll)", detail = losslessStatus.detail, onClick = { losslessNote = null; losslessDialog = true }, icon = Icons.Bolt)
                 SettingRow("Backup and restore", detail = "Keep your library and settings through a reinstall", onClick = { model.open(Screen.Backup) }, icon = Icons.Save)
             }

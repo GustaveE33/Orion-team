@@ -74,7 +74,7 @@ android {
         // We’re preserving Winlator’s request to keep targetSdkVersion at 28
         targetSdkVersion 28
 
-        versionCode 32
+        versionCode 33
         versionName "1.0.0-beta.5"
 
         // External native build from Winlator
