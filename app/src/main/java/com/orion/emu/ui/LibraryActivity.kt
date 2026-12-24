@@ -145,6 +145,7 @@ class LibraryActivity : ComponentActivity(), Host {
 
     override fun onStart() {
         super.onStart()
+        Music.start(this)
         if (!storageReceiverActive) {
             val mediaFilter = IntentFilter().apply {
                 addAction(Intent.ACTION_MEDIA_MOUNTED)
@@ -165,6 +166,7 @@ class LibraryActivity : ComponentActivity(), Host {
     }
 
     override fun onStop() {
+        Music.pause()
         if (storageReceiverActive) {
             runCatching { unregisterReceiver(storageReceiver) }
             storageReceiverActive = false

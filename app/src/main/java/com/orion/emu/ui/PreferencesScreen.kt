@@ -120,6 +120,7 @@ fun PreferencesScreen(model: LibraryViewModel, host: Host) {
                 SettingsGroup("Feel", wide) {
                     var haptics by remember { mutableStateOf(Feel.haptics(context)) }
                     var sounds by remember { mutableStateOf(Feel.sounds(context)) }
+                    var music by remember { mutableStateOf(Music.enabled(context)) }
                     SettingRow(
                         "Haptic feedback", icon = Icons.Vibrate, detail = "A soft tick under the finger, firmer for choices, and a rise when something is done",
                         onClick = { haptics = !haptics; Feel.setHaptics(context, haptics) },
@@ -129,6 +130,11 @@ fun PreferencesScreen(model: LibraryViewModel, host: Host) {
                         "Interface sounds", icon = Icons.Speaker, detail = "Quiet clicks and chimes. They follow the phone's silent mode and are never heard in a game",
                         onClick = { sounds = !sounds; Feel.setSounds(context, sounds) },
                         trailing = { Toggle(sounds) { sounds = it; Feel.setSounds(context, it) } },
+                    )
+                    SettingRow(
+                        "Background music", icon = Icons.Note, detail = "Plays in Orion's menus and stops during games",
+                        onClick = { music = !music; Music.setEnabled(context, music) },
+                        trailing = { Toggle(music) { music = it; Music.setEnabled(context, it) } },
                     )
                 }
             }
