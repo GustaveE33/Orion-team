@@ -39,6 +39,8 @@ private class About(val text: String, val minimum: String, val recommended: Stri
 /** Kept while the app runs, so going back to a game shows it at once. */
 private val cache = ConcurrentHashMap<String, About>()
 
+internal fun forgetStoreAbout() = cache.clear()
+
 private fun plain(html: String) = Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT).toString()
     .lines().map { it.trim() }
     .filter { it.isNotEmpty() && it != "Minimum:" && it != "Recommended:" }

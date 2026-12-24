@@ -230,6 +230,18 @@ fun SettingsScreen(model: LibraryViewModel, host: Host, landscape: Boolean, padd
             }
         }
         item {
+            SettingsGroup("Downloads", Modifier.widthIn(max = 620.dp)) {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                var faster by remember { mutableStateOf(com.orion.emu.library.Downloader.parallel) }
+                SettingRow("Faster downloads", detail = "Uses several connections for big files. May not help on every network", trailing = {
+                    Toggle(faster) {
+                        faster = it
+                        com.orion.emu.library.Downloader.choose(context, it)
+                    }
+                }, icon = Icons.Sync)
+            }
+        }
+        item {
             SettingsGroup("Privacy and security", Modifier.widthIn(max = 620.dp)) {
                 SettingRow("What Orion shares", detail = if (com.orion.emu.library.Reports.available) "No account, no ads, no tracking; crash reports only if you agree" else "No account, no ads, no tracking", onClick = { sharing = true }, icon = Icons.Shield)
                 if (com.orion.emu.library.Reports.available) SettingRow(
@@ -267,6 +279,22 @@ fun SettingsScreen(model: LibraryViewModel, host: Host, landscape: Boolean, padd
                 }, icon = Icons.Sun)
                 SettingRow("Orion in the sky", detail = "Where it stands now, and a whole day of it", icon = Icons.Constellation, onClick = { sky = true })
                 SettingRow("Credits and licences", detail = "Built on Winlator; game detection adapted from DroidDeck", onClick = { credits = true }, icon = Icons.Heart)
+                var clearingCache by remember { mutableStateOf(false) }
+                var cleared by remember { mutableStateOf<String?>(null) }
+                SettingRow("Clear cache", detail = cleared ?: "Temporary files, and covers and info of games not installed", onClick = { clearingCache = true }, icon = Icons.Trash)
+                if (clearingCache) GlassDialog(
+                    "Clear cache?", { clearingCache = false },
+                    actions = {
+                        ButtonRow {
+                            GlassButton("Cancel") { clearingCache = false }
+                            GlassButton("Clear", tint = Danger) {
+                                clearingCache = false
+                                cleared = "Clearing…"
+                                model.clearCache { cleared = it }
+                            }
+                        }
+                    },
+                ) { SettingRow("Installed games, saves and downloads stay", detail = "Covers and info come back when you see them again", trailing = {}) }
             }
         }
     }

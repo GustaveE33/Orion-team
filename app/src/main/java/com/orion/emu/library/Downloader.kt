@@ -11,6 +11,12 @@ import java.net.UnknownHostException
 import java.security.MessageDigest
 import javax.net.ssl.SSLException
 import kotlin.random.Random
+import java.io.RandomAccessFile
+import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLongArray
 
 /**
  * One file to bring to the phone. [urls] are the same file on different servers, in the order to try; the first is
@@ -57,6 +63,7 @@ class Downloader(
             progress(download.target.length(), download.target.length())
             return
         }
+        if (inPieces(download, progress)) return
         var last: IOException? = null
         for (address in download.urls) {
             try {
@@ -67,6 +74,115 @@ class Downloader(
             }
         }
         throw last ?: IOException("The download did not work")
+    }
+
+    private class SplitFailed : IOException("The download in pieces did not work")
+
+    /**
+     * Brings a big file in [PIECES] ranges at once. Only for a file with a checksum, so that nothing wrong is ever
+     * used. False means: take it the ordinary way. What [progress] throws comes through, and the pieces stay.
+     */
+    private fun inPieces(download: Download, progress: (Long, Long) -> Unit): Boolean {
+        val size = download.size
+        val target = download.target
+        val part = File(target.path + ".part")
+        // a part begun the ordinary way is finished the ordinary way
+        if (!parallel || download.sha256 == null || size < SPLIT_FROM || part.exists()) return false
+        val data = File(target.path + ".parts")
+        val map = File(target.path + ".map")
+        if (!data.exists() && size + download.spare > target.parentFile!!.usableSpace) return false
+
+        val step = size / PIECES
+        val starts = LongArray(PIECES) { it * step }
+        val ends = LongArray(PIECES) { if (it == PIECES - 1) size else (it + 1) * step }
+        val saved = if (data.length() == size && map.isFile) map.readText().split(',').mapNotNull { it.toLongOrNull() } else emptyList()
+        val done = AtomicLongArray(PIECES)
+        if (saved.size == PIECES) saved.forEachIndexed { i, n -> done.set(i, n.coerceIn(0, ends[i] - starts[i])) }
+        RandomAccessFile(data, "rw").use { it.setLength(size) }
+
+        val stop = AtomicBoolean(false)
+        val failed = AtomicBoolean(false)
+        fun piece(i: Int) {
+            var failures = 0
+            RandomAccessFile(data, "rw").use { output ->
+                val block = ByteArray(1 shl 16)
+                while (!stop.get() && starts[i] + done.get(i) < ends[i]) {
+                    if (!connections.tryAcquire(200, TimeUnit.MILLISECONDS)) continue
+                    try {
+                        var at = starts[i] + done.get(i)
+                        val connection = open(download.urls.first(), at, ends[i] - 1)
+                        try {
+                            val whole = connection.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull()
+                            // a server that does not do ranges, or has another file
+                            if (connection.responseCode != 206 || rangeStart(connection) != at || whole != size) throw SplitFailed()
+                            output.seek(at)
+                            connection.inputStream.use { input ->
+                                while (!stop.get() && at < ends[i]) {
+                                    val read = input.read(block, 0, minOf(block.size.toLong(), ends[i] - at).toInt())
+                                    if (read < 0) throw IOException("The download was cut short")
+                                    output.write(block, 0, read)
+                                    at += read
+                                    done.addAndGet(i, read.toLong())
+                                }
+                            }
+                        } finally {
+                            connection.disconnect()
+                        }
+                    } catch (e: IOException) {
+                        if (e is SplitFailed || e is Refused || ++failures >= ATTEMPTS) {
+                            failed.set(true)
+                            stop.set(true)
+                        } else pause(FIRST_WAIT)
+                    } finally {
+                        connections.release()
+                    }
+                }
+            }
+        }
+
+        fun total() = (0 until PIECES).sumOf { done.get(it) }
+        fun save() = map.writeText((0 until PIECES).joinToString(",") { done.get(it).toString() })
+
+        val pool = Executors.newFixedThreadPool(PIECES)
+        try {
+            repeat(PIECES) { i ->
+                pool.execute {
+                    try {
+                        piece(i)
+                    } catch (e: Throwable) {
+                        failed.set(true)
+                        stop.set(true)
+                    }
+                }
+            }
+            pool.shutdown()
+            // progress is told from this thread only, as it is without pieces
+            while (!pool.awaitTermination(200, TimeUnit.MILLISECONDS)) {
+                save()
+                progress(total(), size)
+            }
+        } finally {
+            stop.set(true)
+            pool.shutdown()
+            pool.awaitTermination(45, TimeUnit.SECONDS)
+            if (data.exists()) save()
+        }
+
+        if (!failed.get() && total() == size && data.renameTo(part)) {
+            try {
+                finish(part, target, download)
+                progress(size, size)
+                return true
+            } catch (e: Refused) {
+                // not the right file: finish has thrown it away
+            }
+        }
+        // the ordinary way needs the room
+        if (size + download.spare > target.parentFile!!.usableSpace) {
+            data.delete()
+            map.delete()
+        }
+        return false
     }
 
     /** Several tries on one server, with a longer wait after each. */
@@ -177,10 +293,13 @@ class Downloader(
             }
         }
         target.delete()
+        // what a download in pieces left is of no use once the file is here
+        File(target.path + ".parts").delete()
+        File(target.path + ".map").delete()
         if (!part.renameTo(target)) throw IOException("The file could not be saved")
     }
 
-    private fun open(start: String, from: Long): HttpURLConnection {
+    private fun open(start: String, from: Long, to: Long? = null): HttpURLConnection {
         var address = start
         for (hop in 0..MAX_HOPS) {
             val secure = acceptable(address) || (allowHttp && address.startsWith("http://"))
@@ -192,7 +311,7 @@ class Downloader(
             // a server that squeezes what it sends would state a length that is not the file's
             connection.setRequestProperty("Accept-Encoding", "identity")
             connection.setRequestProperty("User-Agent", "OrionEmu")
-            if (from > 0) connection.setRequestProperty("Range", "bytes=$from-")
+            if (from > 0 || to != null) connection.setRequestProperty("Range", "bytes=$from-${to ?: ""}")
             val code = connection.responseCode
             if (code in REDIRECTS) {
                 val where = connection.getHeaderField("Location") ?: throw Refused("The server gave no address")
@@ -236,6 +355,24 @@ class Downloader(
         fun acceptable(address: String): Boolean =
             address.startsWith("https://") || (com.orion.emu.BuildConfig.DEBUG && address.startsWith("http://127.0.0.1:8765/"))
 
+
+        /** "Faster downloads" in Settings: off unless the player turns it on. */
+        @Volatile var parallel = false
+        private const val PREFS = "orion_downloads"
+
+        fun load(context: android.content.Context) {
+            parallel = context.getSharedPreferences(PREFS, 0).getBoolean("parallel", false)
+        }
+
+        fun choose(context: android.content.Context, on: Boolean) {
+            parallel = on
+            context.getSharedPreferences(PREFS, 0).edit().putBoolean("parallel", on).apply()
+        }
+
+        private const val PIECES = 4
+        private const val SPLIT_FROM = 32L shl 20
+        /** Connections for pieces, across all downloads at once. */
+        private val connections = Semaphore(8)
         private const val ATTEMPTS = 4
         private const val FIRST_WAIT = 2_000L
         private const val MAX_WAIT = 60_000L

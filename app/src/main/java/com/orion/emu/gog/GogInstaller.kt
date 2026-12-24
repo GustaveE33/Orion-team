@@ -66,7 +66,7 @@ class GogInstaller(private val session: GogSource, private val clock: () -> Long
      * stopped; what is already in it is checked with the rest, when it is whole.
      */
     fun install(
-        plan: GogPlan, target: File, threads: Int = 4, progress: (Long) -> Unit = {}, cancelled: () -> Boolean = { false }, verify: Boolean = false,
+        plan: GogPlan, target: File, threads: Int = if (com.orion.emu.library.Downloader.parallel) 8 else 4, progress: (Long) -> Unit = {}, cancelled: () -> Boolean = { false }, verify: Boolean = false,
         checking: (checked: Int, total: Int) -> Unit = { _, _ -> },
     ): StoreFiles.Result {
         target.mkdirs()

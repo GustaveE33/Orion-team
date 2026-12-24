@@ -266,6 +266,19 @@ class GameLibrary(context: Context) {
         }
     }
 
+    /** Removes the pictures and store facts looked up for a game, keeping the player's own. Returns the bytes freed. */
+    fun forgetFetched(id: String): Long {
+        if (store.read(id).artState == LibraryStore.ArtState.OWN) return 0
+        var bytes = 0L
+        LibraryStore.Art.entries.forEach {
+            val file = store.artFile(id, it)
+            val size = file.length()
+            if (file.delete()) bytes += size
+        }
+        store.update(id) { it.copy(artState = LibraryStore.ArtState.NONE, details = "") }
+        return bytes
+    }
+
     /** Only the store's tall picture, so that a tile has a face while the rest is being looked for. */
     fun quickCover(owned: OwnedGame): Boolean {
         val target = store.artFile(owned.id, LibraryStore.Art.COVER)

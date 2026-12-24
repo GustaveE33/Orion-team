@@ -1198,6 +1198,44 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /**
+     * Throws away what can be fetched again: temporary pictures, and what was looked up for games that are not installed.
+     * Installed games, a cover the user chose, saves and downloads stay. [done] is told what was freed.
+     */
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
+    fun clearCache(done: (String) -> Unit) {
+        viewModelScope.launch {
+            val app = getApplication<android.app.Application>()
+            val away = games.orEmpty().filter { it.pending != null }
+            val freed = runCatching {
+                withContext(Dispatchers.IO) {
+                    var bytes = 0L
+                    fun drop(file: java.io.File) {
+                        val size = file.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
+                        if (file.deleteRecursively()) bytes += size
+                    }
+                    // only these: other folders in the cache hold work in progress
+                    listOf("epic-art", "gog-art", "steam-art").forEach { drop(java.io.File(app.cacheDir, it)) }
+                    away.mapNotNull { it.info.steamId }.forEach { drop(java.io.File(app.cacheDir, "about-$it.json")) }
+                    away.forEach { bytes += library.forgetFetched(it.id) }
+                    val images = coil.Coil.imageLoader(app)
+                    bytes += images.diskCache?.size ?: 0L
+                    images.diskCache?.clear()
+                    images.memoryCache?.clear()
+                    bytes
+                }
+            }.getOrNull()
+            forgetStoreAbout()
+            away.forEach {
+                tried.remove(it.id)
+                sizeAsked.remove(it.id)
+            }
+            storeSizes = storeSizes - away.map { it.id }.toSet()
+            reload()
+            done(if (freed == null) "Could not clear everything" else "Freed %.1f MB".format(freed / 1048576.0))
+        }
+    }
+
     /** A tile of a game that is not installed has come on screen: its pictures are looked for before the rest. */
     fun wantArt(game: Game) {
         if (game.pending == null || game.info.artState != LibraryStore.ArtState.NONE || game.id in tried) return
