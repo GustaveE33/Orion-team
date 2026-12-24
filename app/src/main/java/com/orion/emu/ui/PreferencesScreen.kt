@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import com.orion.emu.widget.RecordingSettings
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -58,6 +61,26 @@ private fun Kept(key: String, otherwise: Boolean, title: String, icon: androidx.
         preferences.edit().putBoolean(key, value).apply()
     }
     SettingRow(title, detail = detail, icon = icon, onClick = { set(!on) }, trailing = { Toggle(on) { set(it) } })
+}
+
+/** A choice of Orion's own, kept the moment it is made: the [options] in a row, the one picked stored under [key]. */
+@Composable
+private fun Chosen(key: String, usual: Int, title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, options: List<String>) {
+    val context = LocalContext.current
+    val preferences = remember { PreferenceManager.getDefaultSharedPreferences(context) }
+    var selected by remember { mutableIntStateOf(preferences.getInt(key, usual).coerceIn(0, options.size - 1)) }
+    Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTile(icon)
+            Spacer(Modifier.width(12.dp))
+            Text(title, color = Ink, style = MaterialTheme.typography.bodyLarge)
+        }
+        Spacer(Modifier.height(10.dp))
+        Segmented(options, selected, Modifier.fillMaxWidth()) {
+            selected = it
+            preferences.edit().putInt(key, it).apply()
+        }
+    }
 }
 
 /** What holds for Orion as a whole, whatever the game or container. */
@@ -142,6 +165,29 @@ fun PreferencesScreen(model: LibraryViewModel, host: Host) {
                 SettingsGroup("Look", wide) {
                     SettingRow("Theme", value = look.title, onClick = { choosingLook = true }, icon = Icons.Palette)
                     SettingRow("Color", value = accent.title, onClick = { choosingAccent = true }, icon = Icons.Drop)
+                }
+            }
+            item {
+                val maxRefresh = remember(context) {
+                    val display = if (android.os.Build.VERSION.SDK_INT >= 30) {
+                        context.display
+                    } else {
+                        @Suppress("DEPRECATION")
+                        (context.getSystemService(android.content.Context.WINDOW_SERVICE) as? android.view.WindowManager)?.defaultDisplay
+                    }
+                    display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 60f
+                }
+                val fpsOptions = remember(maxRefresh) {
+                    if (maxRefresh >= 110f) listOf("24", "30", "60", "120") else listOf("24", "30", "60")
+                }
+                SettingsGroup("Recording", wide) {
+                    Chosen(RecordingSettings.SIDE, RecordingSettings.USUAL_SIDE, "Resolution", Icons.Film, listOf("540p", "720p", "1080p", "Game"))
+                    Chosen(RecordingSettings.FRAME_RATE, RecordingSettings.USUAL_FPS, "Frames a second", Icons.Gauge, fpsOptions)
+                    Chosen(RecordingSettings.QUALITY, RecordingSettings.USUAL_RATE, "Bitrate", Icons.Speed, listOf("6 Mbps", "12 Mbps", "20 Mbps", "35 Mbps", "50 Mbps"))
+                    Chosen(RecordingSettings.CODEC, 0, "Video format", Icons.Sliders, listOf("H.264", "H.265 (smaller files)"))
+                    Kept(RecordingSettings.SOUND, true, "Record the game's sound", Icons.Speaker, "Records in-game audio (PulseAudio, DirectAudio, ALSA)")
+                    Kept(RecordingSettings.HUD, false, "Performance display in recordings", Icons.Gauge, "Draws the frame rate and other readings into the video")
+                    Kept(RecordingSettings.BADGE, true, "Recording timer", Icons.Record, "A small clock you can move; tap it for pause, screenshot and stop")
                 }
             }
             item {
