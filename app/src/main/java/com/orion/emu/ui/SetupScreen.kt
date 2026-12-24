@@ -193,6 +193,7 @@ private object O {
     val variables = Option("envVars")
     private fun env(name: String, fallback: String) = Option("envVars", name, fallback)
     val directMs = env("BANNER_AUDIO_DIRECT_MS", "12")
+    val directAdaptive = env("BANNER_AUDIO_DIRECT_ADAPTIVE", "1")
     val directMic = env("BANNER_AUDIO_DIRECT_MIC", "0")
 }
 
@@ -254,7 +255,7 @@ private fun Page(model: LibraryViewModel, host: Host, editor: SetupEditor, engin
         start = safe.calculateStartPadding(direction) + screen.gutter, end = safe.calculateEndPadding(direction) + screen.gutter,
         top = safe.calculateTopPadding() + 10.dp, bottom = safe.calculateBottomPadding() + 16.dp,
     )
-    val directWine = remember(setup.containerId) {
+    val directWine = remember(setup.containerId, setup.values["wineVersion"]) {
         setup.values["wineVersion"]?.takeIf { it.isNotBlank() } ?: model.library.setup(setup.containerId, null)?.values?.get("wineVersion").orEmpty()
     }
     val directUsable = remember(directWine) { DirectAudioSupport.isSupported(host.activity, directWine) }
@@ -737,11 +738,14 @@ private fun SetupEditor.SoundSection(model: LibraryViewModel, host: Host) {
     val directAudioSupported by produceState<Boolean?>(null, wine) {
         value = withContext(Dispatchers.IO) { DirectAudioSupport.isSupported(host.activity, wine) }
     }
+    // what will really play: PulseAudio stands in on a Wine layer without DirectAudio, and the saved choice is kept
+    val playing = this[O.audio].let { if (it == "directaudio" && directAudioSupported == false) "pulseaudio" else it }
     SettingsGroup("Sound") {
         Pick(
             "Sound system", O.audio, values("directaudio" to "DirectAudio", "pulseaudio" to "PulseAudio", "alsa" to "ALSA"),
             notes = mapOf("directaudio" to "Plays through AAudio", "pulseaudio" to "Recommended", "alsa" to "Ends games on some phones"),
             icon = Icons.Speaker,
+            shown = playing,
             label = { v ->
                 when (v) {
                     "directaudio" -> if (directAudioSupported == false) "DirectAudio (unsupported)" else "DirectAudio"
@@ -1046,6 +1050,7 @@ private fun SetupEditor.DirectAudioSection() {
             }
             GlassSlider(value = ms, onChange = { set(O.directMs, it.toInt().toString()) }, range = 4f..100f)
         }
+        Switch("Adaptive buffer", O.directAdaptive, "Adds a little delay only if sound starts to crackle. Turn off to keep the delay set above", icon = Icons.Speaker)
         Switch("Microphone", O.directMic, "Lets games record from the phone's microphone", icon = Icons.Mic)
     }
 }

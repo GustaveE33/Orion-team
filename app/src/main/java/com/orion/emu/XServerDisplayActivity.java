@@ -1915,6 +1915,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
             envVars.putAll(overrideEnvVars);
             overrideEnvVars.clear(); // Clear overrideEnvVars as per smali logic
         }
+        if (!envVars.has("BANNER_AUDIO_DIRECT_ADAPTIVE")) envVars.put("BANNER_AUDIO_DIRECT_ADAPTIVE", "1");
         if (getIntent().getBooleanExtra("mic_off", false)) envVars.put("BANNER_AUDIO_DIRECT_MIC", "0");
 
         // Create our overall XEnvironment with various components
@@ -1932,13 +1933,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
                 )
         );
 
-        // Audio driver logic
-        if (audioDriver.equals("directaudio") &&
-                (!DirectAudioSupport.isSupported(this, container.getWineVersion()) ||
-                        !DirectAudioSupport.installDriver(this, container.getWineVersion()))) {
-            Log.w("XServerDisplayActivity", "DirectAudio is unavailable for this Wine layer; falling back to PulseAudio");
-            audioDriver = "pulseaudio";
-        }
+        // Audio driver logic (changeWineAudioDriver already settled which one can run)
         if (audioDriver.equals("alsa")) {
             environment.addComponent(new ALSAComponent(this, imageFs));
         } else if (audioDriver.equals("pulseaudio")) {
@@ -2723,6 +2718,13 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
     }
 
     private void changeWineAudioDriver() {
+        // the registry and the sound server must name the same driver
+        if (audioDriver.equals("directaudio") &&
+                (!DirectAudioSupport.isSupported(this, container.getWineVersion()) ||
+                        !DirectAudioSupport.installDriver(this, container.getWineVersion()))) {
+            Log.w("XServerDisplayActivity", "DirectAudio is unavailable for this Wine layer; falling back to PulseAudio");
+            audioDriver = "pulseaudio";
+        }
         if (!audioDriver.equals(container.getExtra("audioDriver"))) {
             File rootDir = imageFs.getRootDir();
             File userRegFile = new File(rootDir, ImageFs.WINEPREFIX+"/user.reg");
