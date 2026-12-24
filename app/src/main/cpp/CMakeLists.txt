@@ -82,6 +82,7 @@ add_library(orion SHARED
         orion/renderer/frame_gen.cpp
         orion/vulkan.c
         orion/renderer/egl.cpp
+        orion/pulse_tap.cpp
         orion/renderer/renderer_jni.cpp
         orion/renderer/shader.cpp
         orion/renderer/window.cpp
@@ -143,5 +144,17 @@ add_library(force_ssbs SHARED
 target_compile_options(force_ssbs PRIVATE -Wall -Wextra -fvisibility=hidden)
 
 target_link_libraries(force_ssbs
+        dl
+)
+
+# AAudio output tap for in-game recording with DirectAudio (loaded via LD_PRELOAD into the guest)
+add_library(audiotap SHARED
+        orion/audiotap.cpp
+)
+
+target_compile_options(audiotap PRIVATE -Wall -Wextra -fvisibility=hidden)
+
+target_link_libraries(audiotap
+        log
         dl
 )
