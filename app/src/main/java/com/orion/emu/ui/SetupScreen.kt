@@ -221,7 +221,10 @@ fun SetupScreen(model: LibraryViewModel, host: Host, containerId: Int, gameId: S
 @Composable
 private fun Page(model: LibraryViewModel, host: Host, editor: SetupEditor, engine: GameEngine?, wide: Boolean, start: String?) {
     val setup = editor.setup
-    val sections = remember(setup.isGame) { Section.entries.filter { if (setup.isGame) it.inGame else it.inContainer } }
+    val audioNow = setup.values["audioDriver"].orEmpty()
+    val sections = remember(setup.isGame, audioNow) {
+        Section.entries.filter { (if (setup.isGame) it.inGame else it.inContainer) }
+    }
     var chosen by rememberSaveable { mutableStateOf(sections.firstOrNull { it.name == start }?.name ?: sections.first().name) }
     val section = sections.firstOrNull { it.name == chosen } ?: sections.first()
     val scrolls = remember { sections.associateWith { ScrollState(0) } }
@@ -251,6 +254,10 @@ private fun Page(model: LibraryViewModel, host: Host, editor: SetupEditor, engin
         start = safe.calculateStartPadding(direction) + screen.gutter, end = safe.calculateEndPadding(direction) + screen.gutter,
         top = safe.calculateTopPadding() + 10.dp, bottom = safe.calculateBottomPadding() + 16.dp,
     )
+    val directWine = remember(setup.containerId) {
+        setup.values["wineVersion"]?.takeIf { it.isNotBlank() } ?: model.library.setup(setup.containerId, null)?.values?.get("wineVersion").orEmpty()
+    }
+    val directUsable = remember(directWine) { DirectAudioSupport.isSupported(host.activity, directWine) }
     val title = if (setup.isGame) setup.title else editor[O.name].ifEmpty { setup.title }
 
     PinnedPage(
@@ -295,7 +302,7 @@ private fun Page(model: LibraryViewModel, host: Host, editor: SetupEditor, engin
                             Section.TEXTURES -> editor.TextureSection()
                             Section.SOUND -> {
                                 editor.SoundSection(model, host)
-                                if (editor[O.audio] == "directaudio") editor.DirectAudioSection()
+                                if (editor[O.audio] == "directaudio" && directUsable) editor.DirectAudioSection()
                             }
                             Section.PROCESSOR -> editor.ProcessorSection()
                             Section.WINE -> editor.WineSection(model, host)
@@ -478,27 +485,28 @@ private fun SetupEditor.DisplaySection(model: LibraryViewModel) {
     val context = LocalContext.current
     val panel = remember { DeviceScreen.panel(context) }
     val fitting = remember { DeviceScreen.sizes(panel) }
-    val automatic = remember { DeviceScreen.recommended(context) }
-    val sizes = remember {
-        (listOf(Container.DEFAULT_SCREEN_SIZE, DeviceScreen.AUTO) + fitting + listOf("640x360", "800x600", "854x480", "960x544", "1024x768", "1280x800", "1600x900", "1920x1080"))
-            .distinct().map { Choice(it, resolutionText(it)) }
+    var customOpen by remember { mutableStateOf(false) }
+    val saved = this[O.screen]
+    val sizes = remember(saved) {
+        (listOf(Container.DEFAULT_SCREEN_SIZE) + fitting + listOf("640x360", "800x600", "854x480", "960x544", "1024x768", "1280x800", "1600x900", "1920x1080") + listOf(saved))
+            .filter { Regex("\\d{3,4}x\\d{3,4}").matches(it) }
+            .distinct().map { Choice(it, resolutionText(it)) } + Choice(SIZE_CUSTOM_VALUE, "Custom")
     }
     SettingsGroup("Picture") {
         Pick(
             "Resolution", O.screen, sizes,
             detail = "The size of the screen Wine shows the game",
-            notes = fitting.associateWith { "Fills this screen" } + (DeviceScreen.AUTO to "${resolutionText(automatic)}, the shape of this screen") +
-                (Container.DEFAULT_SCREEN_SIZE to "The default"),
-            custom = Custom("Resolution", "1280x720", "Another size…") { typed ->
-                val match = Regex("""\s*(\d{3,4})\s*[x×*]\s*(\d{3,4})\s*""").matchEntire(typed.lowercase())
-                val width = match?.groupValues?.get(1)?.toInt() ?: 0
-                val height = match?.groupValues?.get(2)?.toInt() ?: 0
-                if (width in 320..4096 && height in 240..4096) "${width / 2 * 2}x${height / 2 * 2}"
-                else null.also { model.message = "Write a size such as 1280x720" }
-            },
+            notes = fitting.associateWith { "Fills this screen" } +
+                (Container.DEFAULT_SCREEN_SIZE to "The default") +
+                (SIZE_CUSTOM_VALUE to "Type your own width and height"),
             label = ::resolutionText,
+            onCustom = { customOpen = true },
             icon = Icons.Frame,
         )
+        if (customOpen) CustomSizeDialog(panel, saved, { customOpen = false }) { typed ->
+            customOpen = false
+            this@DisplaySection.set(O.screen, typed)
+        }
         Switch("Stretch to the screen", O.stretch, "Fills the screen even when the shapes differ", icon = Icons.Stretch)
         Pick("Scaling", O.filter, values("linear" to "Smooth", "nearest" to "Sharp pixels"), icon = Icons.Pixels)
     }
@@ -723,7 +731,9 @@ private fun SetupEditor.TextureSection() {
 
 @Composable
 private fun SetupEditor.SoundSection(model: LibraryViewModel, host: Host) {
-    val wine = setup.values["wineVersion"].orEmpty()
+    val wine = remember(setup.containerId) {
+        setup.values["wineVersion"]?.takeIf { it.isNotBlank() } ?: model.library.setup(setup.containerId, null)?.values?.get("wineVersion").orEmpty()
+    }
     val directAudioSupported by produceState<Boolean?>(null, wine) {
         value = withContext(Dispatchers.IO) { DirectAudioSupport.isSupported(host.activity, wine) }
     }
@@ -732,6 +742,13 @@ private fun SetupEditor.SoundSection(model: LibraryViewModel, host: Host) {
             "Sound system", O.audio, values("directaudio" to "DirectAudio", "pulseaudio" to "PulseAudio", "alsa" to "ALSA"),
             notes = mapOf("directaudio" to "Plays through AAudio", "pulseaudio" to "Recommended", "alsa" to "Ends games on some phones"),
             icon = Icons.Speaker,
+            label = { v ->
+                when (v) {
+                    "directaudio" -> if (directAudioSupported == false) "DirectAudio (unsupported)" else "DirectAudio"
+                    "alsa" -> "ALSA"
+                    else -> "PulseAudio"
+                }
+            },
             disabled = { value ->
                 if (value != "directaudio") null
                 else when (directAudioSupported) {
@@ -1024,8 +1041,8 @@ private fun SetupEditor.DirectAudioSection() {
     SettingsGroup("Direct Audio") {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Less latency", color = InkSoft, style = MaterialTheme.typography.bodyMedium)
-                Text("Fewer crackles", color = InkSoft, style = MaterialTheme.typography.bodyMedium)
+                Text("Less latency, more crackles", color = InkSoft, style = MaterialTheme.typography.bodySmall)
+                Text("More latency, fewer crackles", color = InkSoft, style = MaterialTheme.typography.bodySmall)
             }
             GlassSlider(value = ms, onChange = { set(O.directMs, it.toInt().toString()) }, range = 4f..100f)
         }

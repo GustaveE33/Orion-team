@@ -65,6 +65,8 @@ class SetupEditor(initial: Setup, val choices: SetupChoices, private val store: 
 }
 
 /** One of a few values. [custom] adds a line for a value typed by hand. */
+const val SIZE_CUSTOM_VALUE = "custom"
+
 class Custom(val title: String, val hint: String, val line: String, val accept: (String) -> String?)
 
 @Composable
@@ -81,6 +83,7 @@ fun SetupEditor.Pick(
     variable: String? = EnvNames.line(EnvNames.of(option)),
     onPick: ((String) -> Unit)? = null,
     disabled: ((String) -> String?)? = null,
+    onCustom: (() -> Unit)? = null,
 ) {
     val value = this[option]
     SettingRow(title, detail = detail, value = label(value), own = own(option), icon = icon, mark = mark, variable = variable, onClick = {
@@ -96,7 +99,10 @@ fun SetupEditor.Pick(
                     val reason = disabled?.invoke(choice.value)
                     SettingRow(choice.label, Modifier.padStart(choice.value == this@Pick[option]).alpha(if (reason == null) 1f else 0.4f), detail = reason ?: note(option, choice.value, notes[choice.value]), onClick = {
                         if (reason == null) {
-                            if (onPick != null) onPick(choice.value)
+                            if (choice.value == SIZE_CUSTOM_VALUE && onCustom != null) {
+                                close()
+                                onCustom()
+                            } else if (onPick != null) onPick(choice.value)
                             else {
                                 set(option, choice.value)
                                 close()

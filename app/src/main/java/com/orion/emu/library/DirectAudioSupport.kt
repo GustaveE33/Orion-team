@@ -16,7 +16,7 @@ object DirectAudioSupport {
     private const val MARKER = ".directaudio_bundled"
     private val WINE10_BUILDS = listOf("10.0-4", "10.0-34")
 
-    const val UNSUPPORTED_NOTE = "Unsupported Proton: this Wine layer doesn't include DirectAudio"
+    const val UNSUPPORTED_NOTE = "Unsupported Proton: this Wine layer doesn't include DirectAudio. Games will use PulseAudio"
 
     private var known: Map<String, String>? = null
 
