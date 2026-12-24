@@ -89,11 +89,7 @@ fun LaunchScreen(launch: Launch, onMenu: () -> Unit = {}) {
             Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.displayCutout)
                 .padding(start = 32.dp, end = 32.dp, bottom = 26.dp).widthIn(max = 460.dp),
         ) {
-            if (launch.logo != null) {
-                AsyncImage(launch.logo, launch.title, Modifier.widthIn(max = 260.dp).height(78.dp), contentScale = ContentScale.Fit, alignment = Alignment.BottomStart)
-            } else {
-                Text(launch.title, color = Ink, style = MaterialTheme.typography.displaySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
+            Text(launch.title, color = Ink, style = MaterialTheme.typography.displaySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(16.dp))
             Row(
                 Modifier.glass(CircleShape, Color(0x73000000)).padding(start = 14.dp, end = 18.dp, top = 9.dp, bottom = 9.dp),

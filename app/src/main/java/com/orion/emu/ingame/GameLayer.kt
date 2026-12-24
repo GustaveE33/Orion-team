@@ -122,7 +122,7 @@ class GameLayer(private val activity: AppCompatActivity, private val view: Compo
         val id = shortcut?.getExtra("uuid").orEmpty()
         val store = LibraryStore(File(activity.filesDir, "library"))
         fun art(kind: LibraryStore.Art) = if (id.isEmpty()) null else store.art(id, kind)
-        val hero = art(LibraryStore.Art.HERO) ?: art(LibraryStore.Art.WIDE) ?: art(LibraryStore.Art.COVER)
+        val hero = art(LibraryStore.Art.WIDE) ?: art(LibraryStore.Art.HERO) ?: art(LibraryStore.Art.COVER)
         show(Launch(shortcut?.name ?: title, hero, art(LibraryStore.Art.LOGO), status))
     }
 
