@@ -12,15 +12,15 @@ enum class HudItem(val key: String, val label: String, val usual: Boolean = true
     UPSCALER("upscaler", "Upscaler"),
     FRAMEGEN("framegen", "Orion FG"),
     GPU("gpu", "GPU load"),
-    SHIZUKU_GPU("shizuku_gpu", "GPU load (Shizuku)"),
+    SHIZUKU_GPU("shizuku_gpu", "GPU load (Shizuku)", false),
     GPU_CLOCK("gpuclock", "GPU clock"),
-    SHIZUKU_GPU_CLOCK("shizuku_gpuclock", "GPU clock (Shizuku)"),
+    SHIZUKU_GPU_CLOCK("shizuku_gpuclock", "GPU clock (Shizuku)", false),
     CPU("cpu", "CPU load"),
-    SHIZUKU_CPU("shizuku_cpu", "System CPU load"),
+    SHIZUKU_CPU("shizuku_cpu", "System CPU load", false),
     CPU_CLOCK("cpuclock", "CPU clock"),
-    CPU_TEMP("cputemp", "CPU temp (Shizuku)"),
-    GPU_TEMP("gputemp", "GPU temp (Shizuku)"),
-    SOC_TEMP("soctemp", "SoC temp"),
+    CPU_TEMP("cputemp", "CPU temp (Shizuku)", false),
+    GPU_TEMP("gputemp", "GPU temp (Shizuku)", false),
+    SOC_TEMP("soctemp", "SoC temp", false),
     RAM("ram", "Memory"),
     TEMP("temp", "Battery temperature"),
     POWER("power", "Power draw"),
@@ -84,6 +84,13 @@ data class HudSettings(
         private const val BACKING = "hud_backing"
         private const val SCALE = "hud_scale"
         private const val CHANGED = "hud_items_changed"
+        private const val SHIZUKU_OFF = "hud_shizuku_off_by_default"
+
+        /** The HUD items that need Shizuku; they are now off until the player turns them on. */
+        val SHIZUKU_ITEMS = setOf(
+            HudItem.SHIZUKU_CPU, HudItem.SHIZUKU_GPU, HudItem.SHIZUKU_GPU_CLOCK,
+            HudItem.CPU_TEMP, HudItem.GPU_TEMP, HudItem.SOC_TEMP,
+        )
 
         const val SMALLEST = 0.6f
         const val LARGEST = 2f
@@ -92,6 +99,24 @@ data class HudSettings(
         fun items(changed: String): Set<HudItem> {
             val flipped = changed.split(',').toSet()
             return HudItem.values().filter { it.usual != (it.key in flipped) }.toSet()
+        }
+
+        /**
+         * Older builds had the Shizuku metrics on until the player hid them, so a listed Shizuku key
+         * meant "off". New builds have them off by default: drop those old keys once so anyone who
+         * had hidden them keeps them hidden and everyone else gets the new default.
+         */
+        internal fun dropOldShizukuChanges(changed: String): String {
+            val oldKeys = SHIZUKU_ITEMS.map { it.key }.toSet()
+            return changed.split(',').filter { it.isNotEmpty() && it !in oldKeys }.joinToString(",")
+        }
+
+        private fun migrate(preferences: SharedPreferences): String {
+            val changed = preferences.getString(CHANGED, "").orEmpty()
+            if (preferences.getBoolean(SHIZUKU_OFF, false)) return changed
+            val cleaned = dropOldShizukuChanges(changed)
+            preferences.edit().putString(CHANGED, cleaned).putBoolean(SHIZUKU_OFF, true).apply()
+            return cleaned
         }
 
         /** [shownBefore]: a container that had the old FPS counter on starts with the bar until a style is chosen. */
@@ -103,7 +128,7 @@ data class HudSettings(
                 choice(CORNER, PerformanceHud.Corner.values(), PerformanceHud.Corner.TOP_LEFT),
                 preferences.getFloat(BACKING, 0.4f),
                 preferences.getFloat(SCALE, 1f).coerceIn(SMALLEST, LARGEST),
-                items(preferences.getString(CHANGED, "").orEmpty()),
+                items(migrate(preferences)),
             )
         }
     }
