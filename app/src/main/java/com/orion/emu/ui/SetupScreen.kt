@@ -715,18 +715,6 @@ private fun SetupEditor.TextureSection() {
         )
         if (this@TextureSection[O.lowMem] != "0") Switch("Store flat colours smaller", O.astc12, icon = Icons.Block)
     }
-    SettingsGroup("RAM Booster") {
-        Switch("Enable RAM Booster", O.ramBoosterEnabled, "Frees background RAM when memory gets tight", icon = Icons.Memory)
-        if (this@TextureSection[O.ramBoosterEnabled] == "1") {
-            Pick(
-                "Booster profile", O.ramBoosterProfile,
-                values("smart" to "Smart Auto", "low" to "Low", "medium" to "Medium", "high" to "High", "aggressive" to "Aggressive", "max" to "Max"),
-                notes = mapOf("smart" to "Recommended"),
-                icon = Icons.Gauge,
-            )
-            Switch("Show RAM Booster notifications", O.ramBoosterToast, "Show toast alerts while boosting", icon = Icons.Bell)
-        }
-    }
 }
 
 @Composable
@@ -808,6 +796,18 @@ private fun SetupEditor.ProcessorSection() {
         else {
             Cores("Cores for 64-bit programs", O.cores, detail = "Unless a game sets its own", icon = Icons.Cpu)
             Cores("Cores for 32-bit programs", O.cores32, detail = "Unless a game sets its own", icon = Icons.Cpu)
+        }
+    }
+    SettingsGroup("RAM Booster") {
+        Switch("Enable RAM Booster", O.ramBoosterEnabled, "Frees background RAM when memory gets tight", icon = Icons.Memory)
+        if (this@ProcessorSection[O.ramBoosterEnabled] == "1") {
+            Pick(
+                "Booster profile", O.ramBoosterProfile,
+                values("smart" to "Smart Auto", "low" to "Low", "medium" to "Medium", "high" to "High", "aggressive" to "Aggressive", "max" to "Max"),
+                notes = mapOf("smart" to "Recommended"),
+                icon = Icons.Gauge,
+            )
+            Switch("Show RAM Booster notifications", O.ramBoosterToast, "Show toast alerts while boosting", icon = Icons.Bell)
         }
     }
 }
