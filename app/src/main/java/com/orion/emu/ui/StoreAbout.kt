@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
@@ -38,18 +39,26 @@ private class About(val text: String, val minimum: String, val recommended: Stri
 /** Kept while the app runs, so going back to a game shows it at once. */
 private val cache = ConcurrentHashMap<String, About>()
 
+internal fun forgetStoreAbout() = cache.clear()
+
 private fun plain(html: String) = Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT).toString()
     .lines().map { it.trim() }
     .filter { it.isNotEmpty() && it != "Minimum:" && it != "Recommended:" }
     .joinToString("\n")
 
-private fun load(id: String): About {
-    val link = URL("https://store.steampowered.com/api/appdetails?appids=$id&l=english")
-    val connection = link.openConnection() as HttpURLConnection
-    connection.connectTimeout = 8000
-    connection.readTimeout = 8000
-    val body = try { connection.inputStream.bufferedReader().use { it.readText() } } finally { connection.disconnect() }
+private fun load(id: String, folder: java.io.File): About {
+    // the store's answer is kept on the phone for a week, so a page seen before fills at once
+    val saved = java.io.File(folder, "about-$id.json")
+    val fresh = saved.isFile && System.currentTimeMillis() - saved.lastModified() < 7 * 86_400_000L
+    val body = if (fresh) saved.readText() else {
+        val link = URL("https://store.steampowered.com/api/appdetails?appids=$id&l=english")
+        val connection = link.openConnection() as HttpURLConnection
+        connection.connectTimeout = 8000
+        connection.readTimeout = 8000
+        try { connection.inputStream.bufferedReader().use { it.readText() } } finally { connection.disconnect() }
+    }
     val data = JSONObject(body).getJSONObject(id).getJSONObject("data")
+    if (!fresh) runCatching { saved.writeText(body) }
     val pc = data.optJSONObject("pc_requirements")
     val shots = data.optJSONArray("screenshots")
     return About(
@@ -68,12 +77,13 @@ private fun load(id: String): About {
 fun StoreAbout(model: LibraryViewModel, game: Game) {
     val id = game.info.steamId ?: return
     if (!model.library.onlineArt) return
+    val folder = androidx.compose.ui.platform.LocalContext.current.cacheDir
     var loading by remember(id) { mutableStateOf(cache[id] == null) }
     var failed by remember(id) { mutableStateOf(false) }
     val about by produceState(cache[id], id) {
         if (value == null) {
             try {
-                value = withContext(Dispatchers.IO) { load(id) }.also { cache[id] = it }
+                value = withContext(Dispatchers.IO) { load(id, folder) }.also { cache[id] = it }
             } catch (error: IOException) {
                 Log.w("StoreAbout", "Could not load Steam details for $id", error)
                 failed = true
@@ -86,7 +96,7 @@ fun StoreAbout(model: LibraryViewModel, game: Game) {
         }
     }
     var viewing by remember(id) { mutableStateOf<Int?>(null) }
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(20.dp)
 
     Column(Modifier.fillMaxWidth().animateContentSize()) {
         val info = about
@@ -103,13 +113,14 @@ fun StoreAbout(model: LibraryViewModel, game: Game) {
                     )
                 }
             }
-            if (info.text.isNotEmpty() || info.minimum.isNotEmpty()) {
+            if (info.text.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
-                Column(Modifier.fillMaxWidth().clip(shape).background(LocalCard.current).padding(16.dp)) {
-                    Text(info.text, color = Ink, style = MaterialTheme.typography.bodyMedium)
-                    Requirements(info)
+                // the same titled glass card as the rest of the page
+                SettingsGroup("About") {
+                    Text(info.text, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), color = Ink, style = MaterialTheme.typography.bodyMedium)
                 }
             }
+            Requirements(info)
         }
         Spacer(Modifier.height(16.dp))
     }
@@ -118,9 +129,15 @@ fun StoreAbout(model: LibraryViewModel, game: Game) {
     val shots = about?.shots.orEmpty()
     if (start != null) Dialog({ viewing = null }, DialogProperties(usePlatformDefaultWidth = false)) {
         val pager = rememberPagerState(start) { shots.size }
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
+        // the page stays in sight, darkened, behind the picture; a tap beside it closes
+        Box(Modifier.fillMaxSize().background(Color(0x66000000)).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { viewing = null }, contentAlignment = Alignment.Center) {
             HorizontalPager(pager, Modifier.fillMaxSize()) {
-                AsyncImage(shots[it].second, "Screenshot ${it + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
+                    AsyncImage(
+                        shots[it].second, "Screenshot ${it + 1}", contentScale = ContentScale.Crop,
+                        modifier = Modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(24.dp)).background(Color(0xFF151517)),
+                    )
+                }
             }
             RoundButton(Icons.Close, "Close", Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp)) { viewing = null }
         }
@@ -130,19 +147,27 @@ fun StoreAbout(model: LibraryViewModel, game: Game) {
 @Composable
 private fun Requirements(info: About) {
     if (info.minimum.isEmpty()) return
-    var recommended by remember { mutableStateOf(false) }
-    Spacer(Modifier.height(18.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-        Text("Minimum", Modifier.clickable { recommended = false }.padding(vertical = 6.dp), color = if (!recommended) Amber else InkFaint, style = MaterialTheme.typography.titleSmall)
-        if (info.recommended.isNotEmpty()) {
-            Text("Recommended", Modifier.clickable { recommended = true }.padding(vertical = 6.dp), color = if (recommended) Amber else InkFaint, style = MaterialTheme.typography.titleSmall)
-        }
-    }
-    (if (recommended) info.recommended else info.minimum).lines().forEach { line ->
-        val label = line.substringBefore(':', "")
-        Column(Modifier.padding(top = 8.dp)) {
-            if (label.isNotEmpty()) Text(label, color = InkFaint, style = MaterialTheme.typography.bodySmall)
-            Text(if (label.isEmpty()) line else line.substringAfter(':').trim(), color = InkSoft, style = MaterialTheme.typography.bodySmall)
+    var open by remember(info) { mutableStateOf(false) }
+    var recommended by remember(info) { mutableStateOf(false) }
+    Spacer(Modifier.height(12.dp))
+    SettingsGroup(null) {
+        SettingRow("System requirements", onClick = { open = !open }, trailing = {
+            androidx.compose.material3.Icon(Icons.Forward, if (open) "Hide" else "Show", Modifier.size(18.dp).rotate(if (open) 90f else 0f), tint = InkFaint)
+        })
+        if (open) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                Text("Minimum", Modifier.clickable { recommended = false }.padding(vertical = 6.dp), color = if (!recommended) Amber else InkFaint, style = MaterialTheme.typography.titleSmall)
+                if (info.recommended.isNotEmpty()) {
+                    Text("Recommended", Modifier.clickable { recommended = true }.padding(vertical = 6.dp), color = if (recommended) Amber else InkFaint, style = MaterialTheme.typography.titleSmall)
+                }
+            }
+            (if (recommended) info.recommended else info.minimum).lines().forEach { line ->
+                val label = line.substringBefore(':', "")
+                Column(Modifier.padding(top = 8.dp)) {
+                    if (label.isNotEmpty()) Text(label, color = InkFaint, style = MaterialTheme.typography.bodySmall)
+                    Text(if (label.isEmpty()) line else line.substringAfter(':').trim(), color = InkSoft, style = MaterialTheme.typography.bodySmall)
+                }
+            }
         }
     }
 }

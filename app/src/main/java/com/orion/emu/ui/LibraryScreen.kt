@@ -313,6 +313,11 @@ fun LibraryScreen(model: LibraryViewModel, host: Host, landscape: Boolean, paddi
                     bar = if (progress?.running == true) progress.fraction ?: 0f else null,
                 )
             }
+            // which tiles are on screen decides what is looked up first
+            androidx.compose.runtime.DisposableEffect(game.id) {
+                model.shown(game)
+                onDispose { model.gone(game) }
+            }
             if (game.pending != null) LaunchedEffect(game.id) {
                 model.wantArt(game)
                 model.wantSize(game)

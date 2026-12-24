@@ -635,6 +635,8 @@ fun SettingRow(
     /** The environment variable(s) the setting really sets, under the explanation, so that the plain name can be found by its real one. */
     variable: String? = null,
     iconLit: Boolean = false,
+    /** A small mark right after the name, such as "Official". */
+    tag: String? = null,
 ) {
     val tight = LocalInDialog.current
     val pad = LocalPadScope.current
@@ -657,7 +659,7 @@ fun SettingRow(
             IconTile(icon, lit = iconLit || own != null)
             Spacer(Modifier.width(12.dp))
         } else Spacer(Modifier.width(if (tight) 2.dp else 4.dp))
-        NameAndValue(title, value, detail, variable, if (own != null) Amber else InkSoft, Modifier.weight(1f))
+        NameAndValue(title, value, detail, variable, if (own != null) Amber else InkSoft, Modifier.weight(1f), tag)
         if (own != null) {
             Spacer(Modifier.width(8.dp))
             RoundButton(Icons.Undo, "Use the container's", size = 28.dp, tint = Amber, onClick = own)
@@ -699,10 +701,16 @@ fun IconTile(icon: ImageVector, lit: Boolean = false, modifier: Modifier = Modif
  * one line beside it, and under the name where it does not, so that neither is ever squeezed into a narrow column.
  */
 @Composable
-private fun NameAndValue(title: String, value: String?, detail: String?, variable: String?, valueColor: Color, modifier: Modifier) {
+private fun NameAndValue(title: String, value: String?, detail: String?, variable: String?, valueColor: Color, modifier: Modifier, tag: String? = null) {
     Layout(
         content = {
-            Text(title, Modifier.layoutId("title"), color = Ink, style = MaterialTheme.typography.bodyLarge)
+            Row(Modifier.layoutId("title"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(title, Modifier.weight(1f, fill = false), color = Ink, style = MaterialTheme.typography.bodyLarge)
+                if (tag != null) Text(
+                    tag, Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0x38FFAD66)).padding(horizontal = 7.dp, vertical = 2.dp),
+                    color = Amber, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                )
+            }
             if (value != null) Text(
                 value, Modifier.layoutId("value"), color = valueColor, style = MaterialTheme.typography.bodyMedium,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
