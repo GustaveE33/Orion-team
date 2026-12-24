@@ -314,9 +314,10 @@ fun ComponentsScreen(model: LibraryViewModel, host: Host) {
         }
     }
     if (choosingSource) GlassDialog("Download from", { choosingSource = false }) {
-        PackageSource.entries.forEach { source ->
+        // Orion's own list stands first; which one is chosen does not change
+        PackageSource.entries.sortedByDescending { it == PackageSource.ORION }.forEach { source ->
             val own = source == PackageSource.OWN
-            SettingRow(source.title, Modifier.padStart(source == model.packageSource), detail = if (own) model.packages.ownAddress.ifEmpty { source.about } else source.about, trailing = { Tick(source == model.packageSource) }, onClick = {
+            SettingRow(source.title, Modifier.padStart(source == model.packageSource), tag = if (source == PackageSource.ORION) "Official" else null, detail = if (own) model.packages.ownAddress.ifEmpty { source.about } else source.about, trailing = { Tick(source == model.packageSource) }, onClick = {
                 choosingSource = false
                 term = ""
                 if (own) typingAddress = true else model.chooseSource(source)
