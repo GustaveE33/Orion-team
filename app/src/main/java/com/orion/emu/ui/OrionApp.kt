@@ -290,8 +290,11 @@ private fun Dock(selected: Int, landscape: Boolean, haze: HazeState, onTab: (Int
 
     @Composable
     fun add() {
+        val source = remember { MutableInteractionSource() }
+        val size = step + 4.dp
         Box(
-            Modifier.pressable(scale = 0.88f, onClick = onAdd).size(step + 4.dp)
+            Modifier.size(size).pressable(scale = 0.88f, source = source, ring = Color.Transparent, onClick = onAdd)
+            .controllerFocusRing(source, focusShape = CircleShape)
             .then(if (ExpressiveLook) Modifier else Modifier.shadow(18.dp, CircleShape, spotColor = AmberDeep, ambientColor = AmberDeep))
             .clip(CircleShape).background(AccentBrush),
             contentAlignment = Alignment.Center,
@@ -315,7 +318,9 @@ private fun Dock(selected: Int, landscape: Boolean, haze: HazeState, onTab: (Int
 @Composable
 private fun DockItem(icon: ImageVector, label: String, selected: Boolean, size: Dp, onClick: () -> Unit) {
     val lift by animateDpAsState(size * if (selected) 0.47f else 0.42f, spring(dampingRatio = 0.55f), label = "icon")
-    Box(Modifier.size(size).pressable(scale = 0.86f, role = Role.Tab, onClick = onClick), contentAlignment = Alignment.Center) {
+    val source = remember { MutableInteractionSource() }
+    Box(Modifier.size(size).pressable(scale = 0.86f, role = Role.Tab, source = source, ring = Color.Transparent, onClick = onClick)
+        .controllerFocusRing(source, focusShape = CircleShape), contentAlignment = Alignment.Center) {
         Icon(
             icon, label, Modifier.size(lift),
             tint = if (selected && ExpressiveLook) MaterialTheme.colorScheme.onPrimaryContainer else if (selected) Amber else InkSoft,

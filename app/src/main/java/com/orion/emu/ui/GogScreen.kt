@@ -18,6 +18,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -288,8 +289,9 @@ private fun GogSignIn(onCode: (String) -> Unit, onClose: () -> Unit) {
 @Composable
 private fun GogTile(game: GogProduct, download: GogDownload?, install: GogInstall?, behind: Boolean, modifier: Modifier, open: () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
-    Column(modifier.pressable(onClick = open)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).shadow(12.dp, shape).clip(shape)) {
+    val source = remember { MutableInteractionSource() }
+    Column(modifier.pressable(source = source, ring = Color.Transparent, onClick = open)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).shadow(12.dp, shape).controllerFocusRing(source, focusShape = shape).clip(shape)) {
             Cover(game, Modifier.fillMaxSize())
             if (download?.running == true) GogBar(download, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp), Color(0x99000000))
             Box(Modifier.matchParentSize().glassEdge(shape))

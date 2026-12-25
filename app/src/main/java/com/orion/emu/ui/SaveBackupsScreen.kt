@@ -5,6 +5,7 @@ import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -375,7 +376,7 @@ fun SaveBackupsScreen(model: LibraryViewModel, host: Host, id: String) {
                     SettingRow(
                         "Back up after playing", detail = "A copy after each game that changed these places; the last 10 are kept",
                         onClick = { saves.automatic(!view.choice.automatic) },
-                        trailing = { Toggle(view.choice.automatic) { saves.automatic(it) } },
+                        trailing = { Toggle(view.choice.automatic) { saves.automatic(it) } }, focusToggleAtTrailing = true,
                     )
                     SettingRow(
                         "Keep backups in",
@@ -458,7 +459,7 @@ private fun BackupDialog(backup: Backup, close: () -> Unit, restore: (Boolean) -
         SettingRow("Save a copy as a file", detail = "To keep it elsewhere or take it to another phone; Import puts it back", onClick = export, icon = Icons.Download)
         if (backup.manifest.held.any { it.folder }) SettingRow(
             "Remove newer files", detail = if (exactly) "The folders end up exactly as they were" else "Files added since stay where they are",
-            onClick = { exactly = !exactly }, trailing = { Toggle(exactly) { exactly = it } },
+            onClick = { exactly = !exactly }, trailing = { Toggle(exactly) { exactly = it } }, focusToggleAtTrailing = true,
         )
     }
 }
@@ -534,12 +535,14 @@ private fun SavePicker(bases: SaveBases, fileAccess: Boolean, allow: () -> Unit,
 
 @Composable
 private fun Tickbox(on: Boolean, name: String, flip: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
     Box(
-        Modifier.size(34.dp).pressable(scale = 0.9f, role = Role.Checkbox, onClick = flip),
+        Modifier.size(34.dp).pressable(scale = 0.9f, role = Role.Checkbox, source = source, ring = Color.Transparent, onClick = flip),
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.size(24.dp).clip(CircleShape).background(if (on) Amber.copy(alpha = 0.25f) else Color.Transparent)
+            Modifier.size(24.dp).controllerFocusRing(source, focusShape = CircleShape).clip(CircleShape)
+                .background(if (on) Amber.copy(alpha = 0.25f) else Color.Transparent)
                 .border(1.5.dp, if (on) Amber else Color(0x66FFFFFF), CircleShape),
             contentAlignment = Alignment.Center,
         ) {

@@ -127,7 +127,7 @@ fun Tick(chosen: Boolean) {
 fun SetupEditor.Switch(title: String, option: Option, detail: String? = null, on: String = "1", off: String = "0", icon: ImageVector? = null, variable: String? = EnvNames.line(EnvNames.of(option))) {
     val checked = this[option] == on
     val flip = { set(option, if (checked) off else on) }
-    SettingRow(title, detail = detail, own = own(option), icon = icon, variable = variable, onClick = flip, trailing = { Toggle(checked) { flip() } })
+    SettingRow(title, detail = detail, own = own(option), icon = icon, variable = variable, onClick = flip, trailing = { Toggle(checked) { flip() } }, focusToggleAtTrailing = true)
 }
 
 /** One of a long list, found by typing. */

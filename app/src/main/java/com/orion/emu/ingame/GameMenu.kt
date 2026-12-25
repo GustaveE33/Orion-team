@@ -191,7 +191,7 @@ fun GameMenu(session: GameSession, page: Page, hud: HudSettings, actions: MenuAc
             val scroll = rememberScrollState()
             Column(
                 // the ring around what has the focus is drawn on its edge, which at the top and bottom needs room
-                Modifier.weight(1f, fill = false).fillMaxWidth().fadingEnds(scroll).verticalScroll(scroll).padding(vertical = 2.dp).focusRequester(scope.whole).focusGroup(),
+                Modifier.weight(1f, fill = false).fillMaxWidth().fadingEnds(scroll).verticalScroll(scroll).padding(vertical = 4.dp).focusRequester(scope.whole).focusGroup(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 when (page) {
@@ -207,7 +207,7 @@ fun GameMenu(session: GameSession, page: Page, hud: HudSettings, actions: MenuAc
                     Page.FRIENDS -> session.friends?.let { FriendsPage(it) }
                     Page.LOGS -> session.logs?.let { LogsPage(it) }
                 }
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(16.dp))
             }
         }
     }
@@ -401,7 +401,7 @@ private fun Tile(
 
 @Composable
 private fun SwitchRow(title: String, icon: ImageVector, checked: Boolean, detail: String? = null, change: (Boolean) -> Unit) {
-    SettingRow(title, detail = detail, icon = icon, onClick = { change(!checked) }, trailing = { Toggle(checked, onChange = change) })
+    SettingRow(title, detail = detail, icon = icon, onClick = { change(!checked) }, trailing = { Toggle(checked, onChange = change) }, focusToggleAtTrailing = true)
 }
 
 @Composable
@@ -541,7 +541,7 @@ private fun Pick(label: String, on: Boolean, modifier: Modifier, enabled: Boolea
     val unselectedFill = if (expressive) MaterialTheme.colorScheme.surfaceVariant else Color(0x40000000)
     val edge = if (expressive) MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f) else Color(0x26FFFFFF)
     Row(
-        modifier.pressable(enabled = enabled, scale = 0.96f, role = Role.Checkbox, onClick = toggle)
+        modifier.pressable(enabled = enabled, scale = 0.96f, role = Role.Checkbox, focusShape = shape, onClick = toggle)
             .graphicsLayer { alpha = if (enabled) 1f else 0.42f }.clip(shape)
             .background(if (on) selectedFill else unselectedFill)
             .border(1.dp, if (on) selectedFill else edge, shape)
@@ -1022,7 +1022,7 @@ private fun Core(number: Int, megahertz: Int?, used: Boolean, modifier: Modifier
     val idleFill = if (ExpressiveLook) MaterialTheme.colorScheme.surfaceVariant else Color(0x40000000)
     val selectedText = if (ExpressiveLook) MaterialTheme.colorScheme.onPrimary else Ink
     Column(
-        modifier.pressable(scale = 0.94f, role = Role.Checkbox, onClick = toggle).clip(shape)
+        modifier.pressable(scale = 0.94f, role = Role.Checkbox, focusShape = shape, onClick = toggle).clip(shape)
             .background(if (used) selectedFill else idleFill)
             .border(1.dp, if (ExpressiveLook) (if (used) selectedFill else MaterialTheme.colorScheme.outlineVariant) else if (used) Amber.copy(alpha = 0.5f) else Color(0x1FFFFFFF), shape)
             .padding(vertical = 5.dp),
@@ -1043,7 +1043,7 @@ private fun CoreSet(label: String, chosen: Boolean, pick: () -> Unit) {
     val idleFill = if (ExpressiveLook) MaterialTheme.colorScheme.surfaceVariant else Color(0x40000000)
     Text(
         label,
-        Modifier.pressable(scale = 0.94f, onClick = pick).clip(shape)
+        Modifier.pressable(scale = 0.94f, focusShape = shape, onClick = pick).clip(shape)
             .background(if (chosen) selectedFill else idleFill)
             .border(1.dp, if (ExpressiveLook) (if (chosen) selectedFill else MaterialTheme.colorScheme.outlineVariant) else if (chosen) Amber.copy(alpha = 0.5f) else Color(0x1FFFFFFF), shape)
             .padding(horizontal = 10.dp, vertical = 4.dp),

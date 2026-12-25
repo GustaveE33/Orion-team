@@ -172,7 +172,7 @@ fun GameCollectionsDialog(model: LibraryViewModel, game: Game, onDismiss: () -> 
             val inside = game.id in c.games
             SettingRow(
                 c.name, onClick = { model.putInCollection(c.id, game, !inside) }, icon = Icons.Folder,
-                trailing = { Toggle(inside) { model.putInCollection(c.id, game, it) } },
+                trailing = { Toggle(inside) { model.putInCollection(c.id, game, it) } }, focusToggleAtTrailing = true,
             )
         }
         SettingRow("New collection", onClick = { making = true }, icon = Icons.Add)

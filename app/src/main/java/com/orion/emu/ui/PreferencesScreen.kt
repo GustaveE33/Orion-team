@@ -60,7 +60,7 @@ private fun Kept(key: String, otherwise: Boolean, title: String, icon: androidx.
         on = value
         preferences.edit().putBoolean(key, value).apply()
     }
-    SettingRow(title, detail = detail, icon = icon, onClick = { set(!on) }, trailing = { Toggle(on) { set(it) } })
+    SettingRow(title, detail = detail, icon = icon, onClick = { set(!on) }, trailing = { Toggle(on) { set(it) } }, focusToggleAtTrailing = true)
 }
 
 /** A choice of Orion's own, kept the moment it is made: the [options] in a row, the one picked stored under [key]. */
@@ -147,17 +147,17 @@ fun PreferencesScreen(model: LibraryViewModel, host: Host) {
                     SettingRow(
                         "Haptic feedback", icon = Icons.Vibrate, detail = "A soft tick under the finger, firmer for choices, and a rise when something is done",
                         onClick = { haptics = !haptics; Feel.setHaptics(context, haptics) },
-                        trailing = { Toggle(haptics) { haptics = it; Feel.setHaptics(context, it) } },
+                        trailing = { Toggle(haptics) { haptics = it; Feel.setHaptics(context, it) } }, focusToggleAtTrailing = true,
                     )
                     SettingRow(
                         "Interface sounds", icon = Icons.Speaker, detail = "Quiet clicks and chimes. They follow the phone's silent mode and are never heard in a game",
                         onClick = { sounds = !sounds; Feel.setSounds(context, sounds) },
-                        trailing = { Toggle(sounds) { sounds = it; Feel.setSounds(context, it) } },
+                        trailing = { Toggle(sounds) { sounds = it; Feel.setSounds(context, it) } }, focusToggleAtTrailing = true,
                     )
                     SettingRow(
                         "Background music", icon = Icons.Note, detail = "Plays in Orion's menus and stops during games",
                         onClick = { music = !music; Music.setEnabled(context, music) },
-                        trailing = { Toggle(music) { music = it; Music.setEnabled(context, it) } },
+                        trailing = { Toggle(music) { music = it; Music.setEnabled(context, it) } }, focusToggleAtTrailing = true,
                     )
                 }
             }
@@ -215,6 +215,7 @@ fun PreferencesScreen(model: LibraryViewModel, host: Host) {
                     }
                     SettingRow(
                         "Microphone for games", icon = Icons.Speaker, onClick = { turn(!microphone) }, trailing = { Toggle(microphone) { turn(it) } },
+                        focusToggleAtTrailing = true,
                         detail = if (refused) "Android did not allow it. Allow the microphone for Orion in the phone's settings."
                         else "Games see it as a Windows recording device. It is open only while a game records from it, and the in-game menu mutes it.",
                     )

@@ -150,7 +150,7 @@ private fun Tile(shelf: Shelf, from: String?, chosen: Boolean = false, onClick: 
     val shape = RoundedCornerShape(18.dp)
     Box(
         Modifier.fillMaxWidth().aspectRatio(shelf.shape)
-            .then(if (onClick != null) Modifier.pressable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.pressable(focusShape = shape, onClick = onClick) else Modifier)
             .clip(shape).background(Color(0xFF141417)),
     ) {
         // a logo is seen whole, above the label

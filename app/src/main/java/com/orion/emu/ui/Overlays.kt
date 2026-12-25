@@ -57,7 +57,7 @@ fun DxvkOverlayDialog(value: String, version: String, onDismiss: () -> Unit, onS
             val missing = !DxvkOverlay.draws(version, item)
             SettingRow(
                 item.title, detail = if (missing) "Needs DXVK ${item.since} or newer" else item.detail,
-                onClick = flip, trailing = { Toggle(on) { flip() } }, icon = ITEM_ICONS[item.id],
+                onClick = flip, trailing = { Toggle(on) { flip() } }, icon = ITEM_ICONS[item.id], focusToggleAtTrailing = true,
             )
         }
         Label("Size")

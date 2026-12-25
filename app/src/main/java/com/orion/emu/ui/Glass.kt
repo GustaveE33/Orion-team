@@ -71,6 +71,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -103,6 +105,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawOutline
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -415,12 +418,16 @@ fun Modifier.pressable(
     ring: Color = Amber,
     /** What it feels and sounds like; a switch plays its own, because what it plays depends on which way it goes. */
     cue: Feel.Cue? = when (role) { Role.Switch -> null; Role.Tab -> Feel.Cue.SELECT; else -> Feel.Cue.TAP },
+    /** Match the outline to a control's visible shape instead of the generic rounded rectangle. */
+    focusShape: Shape? = null,
     onClick: () -> Unit,
 ): Modifier = composed {
     val view = LocalView.current
+    val layoutDirection = LocalLayoutDirection.current
     val own = remember { MutableInteractionSource() }
     @Suppress("NAME_SHADOWING") val source = source ?: own
     val down = sunk(source)
+    val bringIntoView = remember { BringIntoViewRequester() }
     val size by animateFloatAsState(
         if (down) scale else 1f,
         spring(
@@ -430,16 +437,48 @@ fun Modifier.pressable(
         label = "press",
     )
     val focused by source.collectIsFocusedAsState()
+    LaunchedEffect(focused) {
+        if (focused) bringIntoView.bringIntoView()
+    }
     drawWithContent {
         drawContent()
         // a finger never leaves focus behind, so this shows only when the keys move around
-        if (focused) drawRoundRect(ring, style = Stroke(2.dp.toPx()), cornerRadius = CornerRadius(minOf(18.dp.toPx(), this.size.height / 2)))
+        if (focused) drawControllerFocusOutline(ring, focusShape, layoutDirection)
     }.graphicsLayer {
         scaleX = size
         scaleY = size
-    }.clickable(source, indication = null, enabled = enabled, role = role) {
+    }.bringIntoViewRequester(bringIntoView)
+        .clickable(source, indication = null, enabled = enabled, role = role) {
         cue?.let { Feel.play(view, it) }
         onClick()
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawControllerFocusOutline(
+    ring: Color,
+    shape: Shape?,
+    layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+) {
+    val stroke = Stroke(2.dp.toPx())
+    if (shape == null) {
+        val corner = minOf(18.dp.toPx(), size.height / 2, size.width / 2)
+        drawRoundRect(ring, style = stroke, cornerRadius = CornerRadius(corner))
+    } else {
+        drawOutline(shape.createOutline(size, layoutDirection, this), ring, style = stroke)
+    }
+}
+
+/** Draws the controller outline on a visual target while another modifier owns focus and clicks. */
+fun Modifier.controllerFocusRing(
+    source: MutableInteractionSource,
+    focusShape: Shape? = null,
+    ring: Color = Amber,
+): Modifier = composed {
+    val layoutDirection = LocalLayoutDirection.current
+    val focused by source.collectIsFocusedAsState()
+    drawWithContent {
+        drawContent()
+        if (focused) drawControllerFocusOutline(ring, focusShape, layoutDirection)
     }
 }
 
@@ -447,7 +486,7 @@ fun Modifier.pressable(
 fun AccentButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true, onClick: () -> Unit) {
     val shape: Shape = if (isM3Expressive) RoundedCornerShape(16.dp) else CircleShape
     Row(
-        modifier.pressable(enabled, ring = Color.White, onClick = onClick)
+        modifier.pressable(enabled, ring = Color.White, focusShape = shape, onClick = onClick)
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .then(if (isM3Expressive) Modifier else Modifier.shadow(10.dp, shape, spotColor = AmberDeep, ambientColor = AmberDeep))
             .clip(shape).background(AccentBrush).heightIn(min = if (isM3Expressive) 52.dp else 44.dp).padding(horizontal = 22.dp),
@@ -480,7 +519,7 @@ fun GlassButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? 
     val buttonTint = if (isM3Expressive && !onArt) MaterialTheme.colorScheme.onSecondaryContainer else tint
     val buttonFill = if (isM3Expressive && !onArt) MaterialTheme.colorScheme.secondaryContainer else CardBase
     Row(
-        modifier.pressable(enabled, onClick = onClick).graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+        modifier.pressable(enabled, focusShape = shape, onClick = onClick).graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .glass(shape, if (onArt) Color(0x73000000) else buttonFill)
             .heightIn(min = if (isM3Expressive) 48.dp else LocalButtonHeight.current).padding(horizontal = 18.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
@@ -496,7 +535,7 @@ fun GlassButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? 
 @Composable
 fun RoundButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, tint: Color = Ink, size: Dp = 40.dp, onArt: Boolean = false, onClick: () -> Unit) {
     val base = if (onArt) Color(0x73000000) else CardBase
-    Box(modifier.pressable(scale = 0.9f, onClick = onClick).size(size).glass(CircleShape, base), contentAlignment = Alignment.Center) {
+    Box(modifier.pressable(scale = 0.9f, focusShape = CircleShape, onClick = onClick).size(size).glass(CircleShape, base), contentAlignment = Alignment.Center) {
         Icon(icon, label, Modifier.size(size * 0.5f), tint = tint)
     }
 }
@@ -547,8 +586,9 @@ fun Segmented(options: List<String>, selected: Int, modifier: Modifier = Modifie
                             label = "tab",
                         )
                         Box(
-                            Modifier.width(slot).fillMaxHeight().clip(selectedShape)
-                                .pressable(role = Role.Tab) { onSelect(index) }
+                            Modifier.width(slot).fillMaxHeight()
+                                .pressable(role = Role.Tab, focusShape = selectedShape) { onSelect(index) }
+                                .clip(selectedShape)
                                 .padding(horizontal = 8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -590,6 +630,8 @@ fun Chip(text: String, modifier: Modifier = Modifier, strong: Boolean = false) {
 @Composable
 fun Toggle(checked: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
     val view = LocalView.current
+    val linkedFocusSource = LocalToggleFocusSource.current
+    val trackShape: Shape = if (isM3Expressive) RoundedCornerShape(12.dp) else CircleShape
     val at by animateDpAsState(
         if (checked) if (isM3Expressive) 24.dp else 20.dp else 2.dp,
         spring(
@@ -603,10 +645,11 @@ fun Toggle(checked: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) 
         else if (checked) AmberDeep else if (isM3Expressive) ExpressiveSurfaceRaised else Color(0x33FFFFFF),
         label = "track",
     )
-    Box(modifier.size(if (isM3Expressive) 50.dp else 46.dp, if (isM3Expressive) 32.dp else 28.dp).pressable(scale = 0.94f, role = Role.Switch) {
+    Box(modifier.size(if (isM3Expressive) 50.dp else 46.dp, if (isM3Expressive) 32.dp else 28.dp)
+        .pressable(scale = 0.94f, role = Role.Switch, source = linkedFocusSource, focusShape = trackShape) {
         Feel.play(view, if (checked) Feel.Cue.OFF else Feel.Cue.ON)
         onChange(!checked)
-    }.clip(if (isM3Expressive) RoundedCornerShape(12.dp) else CircleShape).background(track)) {
+    }.clip(trackShape).background(track)) {
         Box(
             Modifier.align(Alignment.CenterStart).offset(x = at)
                 .size(24.dp).then(if (isM3Expressive) Modifier else Modifier.shadow(4.dp, CircleShape)).clip(CircleShape)
@@ -617,6 +660,7 @@ fun Toggle(checked: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) 
 
 /** Lines inside a dialog stand closer than the ones of a page. */
 private val LocalInDialog = staticCompositionLocalOf { false }
+private val LocalToggleFocusSource = compositionLocalOf<MutableInteractionSource?> { null }
 
 /** One line of a settings list. */
 @Composable
@@ -637,14 +681,17 @@ fun SettingRow(
     iconLit: Boolean = false,
     /** A small mark right after the name, such as "Official". */
     tag: String? = null,
+    /** Keep focus feedback on a trailing switch even when the containing row is focused. */
+    focusToggleAtTrailing: Boolean = false,
 ) {
     val tight = LocalInDialog.current
     val pad = LocalPadScope.current
+    val toggleFocusSource = if (focusToggleAtTrailing && trailing != null) remember { MutableInteractionSource() } else null
     val open = onClick?.let { go -> { pad?.memory?.value = title; go() } }
     val interactive = if (open != null && isM3Expressive) {
-        Modifier.padReturn(title).pressable(scale = 0.975f, onClick = open)
+        Modifier.padReturn(title).pressable(scale = 0.975f, source = toggleFocusSource, ring = if (toggleFocusSource == null) Amber else Color.Transparent, onClick = open)
     } else if (open != null) {
-        Modifier.padReturn(title).pressable(scale = 0.985f, onClick = open)
+        Modifier.padReturn(title).pressable(scale = 0.985f, source = toggleFocusSource, ring = if (toggleFocusSource == null) Amber else Color.Transparent, onClick = open)
     } else Modifier
     Row(
         modifier.fillMaxWidth().then(interactive)
@@ -666,7 +713,7 @@ fun SettingRow(
         }
         if (trailing != null) {
             Spacer(Modifier.width(10.dp))
-            trailing()
+            CompositionLocalProvider(LocalToggleFocusSource provides toggleFocusSource) { trailing() }
         } else if (onClick != null) {
             Icon(Icons.Forward, null, Modifier.size(if (isM3Expressive) 20.dp else 18.dp), tint = if (isM3Expressive) ExpressiveSecondary else InkFaint)
         }
@@ -819,7 +866,7 @@ fun GlassField(
     }
     val fieldShape: Shape = if (isM3Expressive) RoundedCornerShape(16.dp) else CircleShape
     val fieldFill = if (isM3Expressive) ExpressiveSurfaceRaised else CardBase
-    val onPad = if (Pad.active && !typing) Modifier.pressable(scale = 0.99f) { typing = true; asked = true } else Modifier
+    val onPad = if (Pad.active && !typing) Modifier.pressable(scale = 0.99f, focusShape = fieldShape) { typing = true; asked = true } else Modifier
     Row(
         modifier.fillMaxWidth().then(onPad).glass(fieldShape, fieldFill)
             .heightIn(min = if (isM3Expressive) 50.dp else 42.dp).padding(horizontal = 16.dp),

@@ -62,13 +62,13 @@ fun ReportsDialog(close: () -> Unit) {
                 Reports.setConsent(context, if (it) Reports.Consent.YES else Reports.Consent.NO)
                 revision++
             }
-        })
-        SettingRow("Include the logs of that run", detail = "The last lines a game and Orion printed. Without them a report has the trace and the versions only", trailing = {
+        }, focusToggleAtTrailing = true)
+        SettingRow("Include the logs of that run", detail = "The last lines a game and Orion printed. Without them the report has the trace and the versions only", trailing = {
             Toggle(logs && consent == Reports.Consent.YES) {
                 Reports.setIncludeLogs(context, it)
                 revision++
             }
-        })
+        }, focusToggleAtTrailing = true)
         Text(SENDS, Modifier.padding(horizontal = 6.dp, vertical = 8.dp), color = InkSoft, style = MaterialTheme.typography.bodySmall)
         Text(NEVER, Modifier.padding(horizontal = 6.dp), color = InkSoft, style = MaterialTheme.typography.bodySmall)
         val last = Reports.lastSent(context)

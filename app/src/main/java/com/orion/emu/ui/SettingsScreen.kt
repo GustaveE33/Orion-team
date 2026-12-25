@@ -179,7 +179,7 @@ fun SettingsScreen(model: LibraryViewModel, host: Host, landscape: Boolean, padd
                         online = it
                         model.library.onlineArt = it
                     }
-                }, icon = Icons.Globe)
+                }, icon = Icons.Globe, focusToggleAtTrailing = true)
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconTile(Icons.Film)
@@ -232,7 +232,7 @@ fun SettingsScreen(model: LibraryViewModel, host: Host, landscape: Boolean, padd
                         faster = it
                         com.orion.emu.library.Downloader.choose(context, it)
                     }
-                }, icon = Icons.Sync)
+                }, icon = Icons.Sync, focusToggleAtTrailing = true)
             }
         }
         item {
@@ -270,7 +270,7 @@ fun SettingsScreen(model: LibraryViewModel, host: Host, landscape: Boolean, padd
                 )
                 SettingRow("Snowfall", detail = "Snow drifting over the screens; off when the phone saves battery", trailing = {
                     Toggle(model.snowfall) { model.showSnowfall(it) }
-                }, icon = Icons.Sun)
+                }, icon = Icons.Sun, focusToggleAtTrailing = true)
                 SettingRow("Orion in the sky", detail = "Where it stands now, and a whole day of it", icon = Icons.Constellation, onClick = { sky = true })
                 SettingRow("Credits and licences", detail = "Built on Winlator; game detection adapted from DroidDeck", onClick = { credits = true }, icon = Icons.Heart)
                 var clearingCache by remember { mutableStateOf(false) }

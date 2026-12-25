@@ -210,7 +210,7 @@ internal fun Files(folder: File, chosen: File?, modifier: Modifier, onFolder: (F
 private fun FileRow(entry: ProgramList.Entry, chosen: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
     Row(
-        Modifier.fillMaxWidth().pressable(scale = 0.98f, onClick = onClick).glass(shape)
+        Modifier.fillMaxWidth().pressable(scale = 0.98f, focusShape = shape, onClick = onClick).glass(shape)
             .background(if (chosen) Amber.copy(alpha = 0.2f) else Color.Transparent).heightIn(min = 56.dp).padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

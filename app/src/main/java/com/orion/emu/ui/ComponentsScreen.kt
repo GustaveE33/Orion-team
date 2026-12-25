@@ -152,7 +152,7 @@ fun ComponentsScreen(model: LibraryViewModel, host: Host) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     tabs.forEachIndexed { index, title ->
                         Box(
-                            Modifier.padStart(index == chosen).pressable(role = Role.Tab) {
+                            Modifier.padStart(index == chosen).pressable(role = Role.Tab, focusShape = CircleShape) {
                                 chosen = index
                                 term = ""
                                 scope.launch { list.scrollToItem(0) }

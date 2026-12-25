@@ -202,7 +202,7 @@ private fun SetupEditor.RuntimesDialog(model: LibraryViewModel, host: Host, load
             } else SettingRow(
                 runtime.name, detail = "$status$size", icon = Icons.Package,
                 onClick = if (busy) null else flip,
-                trailing = { Toggle(on) { if (!busy) flip() } },
+                trailing = { Toggle(on) { if (!busy) flip() } }, focusToggleAtTrailing = true,
             )
         }
     }

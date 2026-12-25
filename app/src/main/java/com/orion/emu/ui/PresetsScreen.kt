@@ -135,7 +135,7 @@ fun PresetScreen(model: LibraryViewModel, emulator: Emulator, id: String) {
                             val flip = { keep(setting.name, if (value == "1") "0" else "1") }
                             SettingRow(title, detail = setting.help, onClick = if (preset.custom) flip else null, trailing = {
                                 if (preset.custom) Toggle(value == "1") { flip() } else Text(if (value == "1") "On" else "Off", color = InkSoft)
-                            })
+                            }, focusToggleAtTrailing = preset.custom)
                         } else SettingRow(title, detail = setting.help, value = value, onClick = if (preset.custom) ({ editing = setting }) else null)
                     }
                 }

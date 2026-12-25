@@ -506,7 +506,7 @@ private fun Panel(model: LibraryViewModel, host: Host, game: Game, settings: Gam
                 "Play offline", icon = Icons.Offline,
                 onClick = { gogOffline = !gogOffline; com.orion.emu.library.StoreOffline.set(gogContext, "gog", gogProduct, gogOffline) },
                 detail = if (gogOffline) "No contact with GOG when it starts or ends: saves are not synced" else "Saves are synced with GOG when it starts and ends",
-                trailing = { Toggle(gogOffline) { gogOffline = it; com.orion.emu.library.StoreOffline.set(gogContext, "gog", gogProduct, it) } },
+                trailing = { Toggle(gogOffline) { gogOffline = it; com.orion.emu.library.StoreOffline.set(gogContext, "gog", gogProduct, it) } }, focusToggleAtTrailing = true,
             )
             BackupsRow(model, game)
             com.orion.emu.library.StoreInstalls.of(gogContext, game).let { StoreInstallRows(model, game, it ?: return@let) }
@@ -528,7 +528,7 @@ private fun Panel(model: LibraryViewModel, host: Host, game: Game, settings: Gam
                 "Play offline", icon = Icons.Offline,
                 onClick = { offline = !offline; com.orion.emu.epic.EpicLaunch.setOffline(gogContext, epicManaged.key, offline) },
                 detail = if (offline) "Starts without signing in to Epic: no online features" else "Starts signed in to Epic, so online features and achievements work",
-                trailing = { Toggle(offline) { offline = it; com.orion.emu.epic.EpicLaunch.setOffline(gogContext, epicManaged.key, it) } },
+                trailing = { Toggle(offline) { offline = it; com.orion.emu.epic.EpicLaunch.setOffline(gogContext, epicManaged.key, it) } }, focusToggleAtTrailing = true,
             )
             BackupsRow(model, game)
             StoreInstallRows(model, game, epicManaged)
@@ -569,14 +569,14 @@ private fun Panel(model: LibraryViewModel, host: Host, game: Game, settings: Gam
             if (settings.engine != null) SettingRow(
                 "Start at this resolution", detail = "Passed to ${settings.engine.title} when the game starts",
                 trailing = { Toggle(settings.tellResolution) { model.saveSettings(game, settings, settings.copy(tellResolution = it)) } },
-                icon = Icons.Begin,
+                icon = Icons.Begin, focusToggleAtTrailing = true,
             )
             SettingRow("Direct3D", value = wrapperName(settings.wrapper), onClick = { onSheet(Sheet.WRAPPER) }, icon = Icons.Cube)
             if (settings.wrapper != "wined3d") SettingRow("Frame limit", value = limitText(settings.frameLimit), onClick = { onSheet(Sheet.LIMIT) }, icon = Icons.Gauge, variable = if (dxml) "DXMALI_FRAME_LIMIT" else "DXVK_FRAME_RATE")
             val flipOverlay = { model.saveSettings(game, settings, settings.copy(overlay = !settings.overlay)) }
             SettingRow("Orion HUD", detail = "Frame rate, processor and graphics", onClick = flipOverlay, trailing = {
                 Toggle(settings.overlay) { flipOverlay() }
-            }, icon = Icons.Levels)
+            }, icon = Icons.Levels, focusToggleAtTrailing = true)
             if (dxml) SettingRow("DXML HUD", value = dxmlOverlayText(settings.dxmlOverlay), onClick = { onSheet(Sheet.DXML_OVERLAY) }, icon = Icons.Eye, variable = "DXMALI_HUD  DXMALI_HUD_THEME")
             if (settings.wrapper.contains("dxvk")) SettingRow("DXVK HUD", value = DxvkOverlay.summary(settings.dxvkOverlay), onClick = { onSheet(Sheet.DXVK_OVERLAY) }, icon = Icons.Eye, variable = "DXVK_HUD")
             val profiles = remember(model.revision) { model.library.controlProfiles() }

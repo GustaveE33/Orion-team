@@ -448,7 +448,7 @@ private fun Panel(view: InputControlsView, element: ControlElement, width: Dp, v
                         element.isToggleSwitch = it
                         changed()
                     }
-                })
+                }, focusToggleAtTrailing = true)
             }
             SettingsGroup("Looks") {
                 SettingRow("Label", value = element.text.ifEmpty { "From what it does" }, onClick = { labelling = true })

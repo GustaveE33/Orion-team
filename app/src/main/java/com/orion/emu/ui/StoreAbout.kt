@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -109,7 +110,7 @@ fun StoreAbout(model: LibraryViewModel, game: Game) {
                 itemsIndexed(info.shots) { index, shot ->
                     AsyncImage(
                         shot.first, "Screenshot ${index + 1}", contentScale = ContentScale.Crop,
-                        modifier = Modifier.width(200.dp).aspectRatio(16f / 9f).clip(shape).background(LocalCard.current).clickable { viewing = index },
+                        modifier = Modifier.width(200.dp).aspectRatio(16f / 9f).pressable(focusShape = shape) { viewing = index }.clip(shape).background(LocalCard.current),
                     )
                 }
             }
@@ -156,9 +157,9 @@ private fun Requirements(info: About) {
         })
         if (open) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                Text("Minimum", Modifier.clickable { recommended = false }.padding(vertical = 6.dp), color = if (!recommended) Amber else InkFaint, style = MaterialTheme.typography.titleSmall)
+                Text("Minimum", Modifier.pressable(role = Role.Tab, focusShape = RoundedCornerShape(8.dp)) { recommended = false }.padding(vertical = 6.dp), color = if (!recommended) Amber else InkFaint, style = MaterialTheme.typography.titleSmall)
                 if (info.recommended.isNotEmpty()) {
-                    Text("Recommended", Modifier.clickable { recommended = true }.padding(vertical = 6.dp), color = if (recommended) Amber else InkFaint, style = MaterialTheme.typography.titleSmall)
+                    Text("Recommended", Modifier.pressable(role = Role.Tab, focusShape = RoundedCornerShape(8.dp)) { recommended = true }.padding(vertical = 6.dp), color = if (recommended) Amber else InkFaint, style = MaterialTheme.typography.titleSmall)
                 }
             }
             (if (recommended) info.recommended else info.minimum).lines().forEach { line ->

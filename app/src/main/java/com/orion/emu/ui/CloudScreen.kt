@@ -191,7 +191,7 @@ fun CloudScreen(model: LibraryViewModel, store: String, key: String, game: Strin
                 Column(wide.fillMaxWidth().glass(RoundedCornerShape(20.dp), LocalCard.current).padding(vertical = 3.dp)) {
                     SettingRow(
                         "Sync automatically", detail = "Gets newer saves before the game starts and sends yours after it ends",
-                        trailing = { Toggle(cloud.automatic) { cloud.automatic = it } },
+                        trailing = { Toggle(cloud.automatic) { cloud.automatic = it } }, focusToggleAtTrailing = true,
                     )
                 }
             }

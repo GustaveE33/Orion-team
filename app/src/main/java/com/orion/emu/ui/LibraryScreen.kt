@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -193,7 +194,7 @@ fun LibraryScreen(model: LibraryViewModel, host: Host, landscape: Boolean, paddi
         SettingRow("Tag", value = model.tag ?: "Any", detail = "Games you labelled yourself (a game's page, the menu, Tags)", icon = Icons.Check, onClick = { arranging = false; tagging = true })
         SettingRow(
             "Installed games first", detail = "Games on the phone come before the ones to install", icon = Icons.Check,
-            onClick = { model.chooseInstalledFirst(!model.installedFirst) }, trailing = { Toggle(model.installedFirst) { model.chooseInstalledFirst(it) } },
+            onClick = { model.chooseInstalledFirst(!model.installedFirst) }, trailing = { Toggle(model.installedFirst) { model.chooseInstalledFirst(it) } }, focusToggleAtTrailing = true,
         )
         SettingRow(
             "Read my stores again", detail = "Looks for games bought since, in Steam, GOG and Epic", icon = Icons.Sync,
@@ -342,7 +343,7 @@ private fun Featured(game: Game, tall: Dp, modifier: Modifier, playable: Boolean
     val screen = LocalScreenful.current
     Box(
         modifier.fillMaxWidth().height(tall)
-            .pressable(scale = 0.98f, onClick = onOpen)
+            .pressable(scale = 0.98f, focusShape = shape, onClick = onOpen)
             .then(if (ExpressiveLook) Modifier else Modifier.shadow(20.dp, shape)).clip(shape),
     ) {
         GameArt(game.hero ?: game.wide ?: game.cover, game.name, Modifier.fillMaxSize(), showTitle = false)
@@ -393,9 +394,10 @@ private class TileStatus(val chip: String?, val strong: Boolean, val line: Strin
 
 @Composable
 private fun PosterCard(game: Game, fetching: Boolean, newer: Boolean, modifier: Modifier, onClick: () -> Unit, status: TileStatus? = null) {
-    Column(modifier.pressable(onClick = onClick)) {
+    val source = remember { MutableInteractionSource() }
+    Column(modifier.pressable(source = source, ring = Color.Transparent, onClick = onClick)) {
         val shape = RoundedCornerShape(20.dp)
-        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).sharedArt("cover-${game.id}").shadow(14.dp, shape).clip(shape)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).sharedArt("cover-${game.id}").shadow(14.dp, shape).controllerFocusRing(source, focusShape = shape).clip(shape)) {
             GameArt(game.cover, game.name, Modifier.fillMaxSize().shimmer(fetching))
             Edge(shape)
             Badges(game, fetching, newer, status)
@@ -406,9 +408,10 @@ private fun PosterCard(game: Game, fetching: Boolean, newer: Boolean, modifier: 
 
 @Composable
 private fun WideCard(game: Game, fetching: Boolean, newer: Boolean, modifier: Modifier, onClick: () -> Unit, status: TileStatus? = null) {
-    Column(modifier.pressable(onClick = onClick)) {
+    val source = remember { MutableInteractionSource() }
+    Column(modifier.pressable(source = source, ring = Color.Transparent, onClick = onClick)) {
         val shape = RoundedCornerShape(20.dp)
-        Box(Modifier.fillMaxWidth().aspectRatio(616f / 353f).sharedArt("wide-${game.id}").shadow(14.dp, shape).clip(shape)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(616f / 353f).sharedArt("wide-${game.id}").shadow(14.dp, shape).controllerFocusRing(source, focusShape = shape).clip(shape)) {
             val picture = game.wide ?: game.hero
             if (picture != null) GameArt(picture, game.name, Modifier.fillMaxSize().shimmer(fetching))
             else {

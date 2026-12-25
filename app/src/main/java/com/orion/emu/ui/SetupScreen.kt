@@ -326,7 +326,7 @@ private fun Tab(section: Section, chosen: Boolean, modifier: Modifier, onClick: 
     LaunchedEffect(chosen) { if (chosen) view.bringIntoView() }
     val tint = if (chosen) OnAmber else InkSoft
     Row(
-        modifier.bringIntoViewRequester(view).padStart(chosen).pressable(role = Role.Tab, ring = if (chosen) Color.White else Amber, onClick = onClick).clip(CircleShape)
+        modifier.bringIntoViewRequester(view).padStart(chosen).pressable(role = Role.Tab, ring = if (chosen) Color.White else Amber, focusShape = CircleShape, onClick = onClick).clip(CircleShape)
             .then(if (chosen) Modifier.background(AccentBrush) else Modifier)
             .heightIn(min = 32.dp).padding(horizontal = 11.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -59,7 +59,7 @@ fun UpdatesScreen(model: LibraryViewModel, host: Host) {
                 "Remove the older build too", icon = Icons.Trash, onClick = { removeOld = !removeOld },
                 detail = if (removeOld) "Frees ${StringUtils.formatBytes(oldSize)}. There is no going back to it then."
                 else "Keeps it for going back" + if (oldSize > 0) ", ${StringUtils.formatBytes(oldSize)}" else "",
-                trailing = { Toggle(removeOld) { removeOld = it } },
+                trailing = { Toggle(removeOld) { removeOld = it } }, focusToggleAtTrailing = true,
             )
         }
     }
@@ -161,7 +161,7 @@ fun UpdatesScreen(model: LibraryViewModel, host: Host) {
                         "Update system files by itself", icon = Icons.Sync,
                         detail = "Otherwise Orion asks first. Big ones wait for Wi-Fi.",
                         onClick = { model.chooseAutoUpdate(!model.autoUpdate) },
-                        trailing = { Toggle(model.autoUpdate) { model.chooseAutoUpdate(it) } },
+                        trailing = { Toggle(model.autoUpdate) { model.chooseAutoUpdate(it) } }, focusToggleAtTrailing = true,
                     )
                 }
             }
