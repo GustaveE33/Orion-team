@@ -158,15 +158,16 @@ fun SetupEditor.PickFromMany(title: String, option: Option, from: List<Choice>, 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SetupEditor.Cores(title: String, option: Option, detail: String? = null, icon: ImageVector? = null) {  // sets no variable: the cores go to the process's affinity
-    fun chosen() = this[option].split(',').mapNotNull { it.trim().toIntOrNull() }.filter { it < choices.processors }.toSortedSet()
+    fun chosen() = this[option].split(',').mapNotNull { it.trim().toIntOrNull() }.filter { it in 0 until choices.processors }.toSortedSet()
     val now = chosen()
     SettingRow(title, detail = detail, value = if (now.size >= choices.processors) "All" else "${now.size} of ${choices.processors}", own = own(option), icon = icon, onClick = {
         dialog = {
             GlassDialog(title, ::close, actions = { ButtonRow { AccentButton("Done", onClick = ::close) } }) {
+                val active = chosen()
                 if (choices.performanceCpuList.isNotEmpty() && choices.performanceCpuList != choices.allCpuList) {
                     FlowRow(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        val perfSelected = now.joinToString(",") == choices.performanceCpuList
-                        val allSelected = now.size >= choices.processors
+                        val perfSelected = active.joinToString(",") == choices.performanceCpuList
+                        val allSelected = active.size >= choices.processors
                         GlassButton("Performance cores", icon = if (perfSelected) Icons.Check else Icons.Bolt, tint = if (perfSelected) Amber else InkSoft) {
                             set(option, choices.performanceCpuList)
                         }
@@ -178,7 +179,7 @@ fun SetupEditor.Cores(title: String, option: Option, detail: String? = null, ico
                 }
                 FlowRow(Modifier.padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     repeat(choices.processors) { core ->
-                        val on = core in chosen()
+                        val on = core in active
                         val speed = choices.coreSpeeds.getOrNull(core)
                         GlassButton(if (speed != null) "$core · $speed GHz" else "Core $core", icon = if (on) Icons.Check else null, tint = if (on) Amber else InkSoft) {
                             val next = chosen().apply { if (on) remove(core) else add(core) }

@@ -908,8 +908,159 @@ private val PRESET_NOTES = mapOf(
     "PERFORMANCE" to "Fastest; some games misbehave",
 )
 
+/**
+ * The "Prefer game-folder DLLs" toggle, ported from Bannerlator: a *view* over WINEDLLOVERRIDES rather
+ * than a field of its own - one source of truth, and hand-editing the variable keeps working.
+ * Grammar: ';'-separated `dll[,dll2]=order` entries, order lists 'n' (native) before 'b' (builtin).
+ * The toggle's signature is a single-key entry with value "n,b".
+ */
+private object DllOverrides {
+    const val VAR = "WINEDLLOVERRIDES"
+
+    /** DLLs a game may ship next to its EXE that Wine is happy to load native-first. Graphics DLLs
+     * (d3d9/10/11/12, dxgi) are deliberately absent: DXVK/VKD3D own those. */
+    val PREFER_GAME_FOLDER: List<String> =
+        listOf("version", "winmm", "dinput", "dinput8", "dsound", "xinput1_3", "msacm32", "dbghelp")
+
+    private const val SIGNATURE = "n,b"
+
+    private data class Entry(val keys: List<String>, val order: String?) {
+        fun render(): String = keys.joinToString(",") + if (order != null) "=$order" else ""
+        fun has(dll: String): Boolean = keys.any { it.equals(dll, ignoreCase = true) }
+    }
+
+    private fun parse(raw: String): MutableList<Entry> =
+        raw.split(';').map { it.trim() }.filter { it.isNotEmpty() }
+            .map { part ->
+                val i = part.indexOf('=')
+                if (i < 0) Entry(part.split(',').map { it.trim() }.filter { it.isNotEmpty() }, null)
+                else Entry(
+                    part.substring(0, i).split(',').map { it.trim() }.filter { it.isNotEmpty() },
+                    part.substring(i + 1).trim(),
+                )
+            }.filter { it.keys.isNotEmpty() }.toMutableList()
+
+    private fun render(entries: List<Entry>): String = entries.joinToString(";") { it.render() }
+
+    private fun isNativeFirst(order: String?): Boolean {
+        val first = order?.split(',')?.firstOrNull()?.trim()?.lowercase() ?: return false
+        return first == "n" || first == "native"
+    }
+
+    private fun isSignature(e: Entry): Boolean =
+        e.keys.size == 1 &&
+            PREFER_GAME_FOLDER.any { it.equals(e.keys[0], ignoreCase = true) } &&
+            e.order?.replace(" ", "")?.lowercase() == SIGNATURE
+
+    fun isEnabled(overrides: String, dll: String): Boolean {
+        if (overrides.isBlank()) return false
+        return parse(overrides).any { it.has(dll) && isNativeFirst(it.order) }
+    }
+
+    fun isEnabled(overrides: String, dlls: List<String>): Boolean =
+        dlls.isNotEmpty() && dlls.all { isEnabled(overrides, it) }
+
+    /** Turn a single [dll] native-first, splitting it out of any group it shared. */
+    fun enable(overrides: String, dll: String): String {
+        val entries = parse(overrides)
+        val idx = entries.indexOfFirst { it.has(dll) }
+        if (idx < 0) {
+            entries += Entry(listOf(dll), SIGNATURE)
+        } else {
+            val existing = entries[idx]
+            if (!isNativeFirst(existing.order)) {
+                if (existing.keys.size == 1) {
+                    entries[idx] = Entry(listOf(dll), SIGNATURE)
+                } else {
+                    entries[idx] = existing.copy(keys = existing.keys.filterNot { it.equals(dll, ignoreCase = true) })
+                    entries += Entry(listOf(dll), SIGNATURE)
+                }
+            }
+        }
+        return render(entries)
+    }
+
+    fun enable(overrides: String, dlls: List<String>): String =
+        dlls.fold(overrides) { acc, dll -> enable(acc, dll) }
+
+    /** Turn a single [dll] back off, restoring what [baseline] said about it (a hand-written
+     * builtin-first entry we split apart comes back intact). */
+    fun disable(overrides: String, baseline: String, dll: String): String {
+        val entries = parse(overrides).mapNotNull { e ->
+            if (!e.has(dll)) e
+            else e.keys.filterNot { it.equals(dll, ignoreCase = true) }
+                .takeIf { it.isNotEmpty() }?.let { e.copy(keys = it) }
+        }.toMutableList()
+        parse(baseline).firstOrNull { it.has(dll) }?.let { b ->
+            if (entries.none { it.has(dll) }) entries += Entry(listOf(dll), b.order)
+        }
+        return render(entries)
+    }
+
+    fun disable(overrides: String, baseline: String, dlls: List<String>): String =
+        dlls.fold(overrides) { acc, dll -> disable(acc, baseline, dll) }
+
+    /** Everything except our own signature entries: what switching off restores to. */
+    fun baselineOf(overrides: String): String =
+        render(parse(overrides).filterNot { isSignature(it) })
+}
+
 @Composable
 private fun SetupEditor.WineSection(model: LibraryViewModel, host: Host) {
+    // Prefer game-folder DLLs, on top: a view over WINEDLLOVERRIDES (see DllOverrides), per-DLL rows
+    // for the DLLs this game's folder actually ships (shortcuts only; containers get the master switch)
+    val overrides = Parts.read("envVars", this[O.variables])[DllOverrides.VAR].orEmpty()
+    val baseline = DllOverrides.baselineOf(overrides)
+    val foundDlls by produceState<List<String>>(emptyList(), setup.gameId) {
+        val game = if (setup.isGame) model.games?.firstOrNull { it.id == setup.gameId } else null
+        val dir = game?.program?.parentFile
+        value = if (dir == null) emptyList() else withContext(Dispatchers.IO) {
+            runCatching {
+                dir.listFiles().orEmpty()
+                    .filter { it.isFile && it.extension.equals("dll", ignoreCase = true) }
+                    .map { it.nameWithoutExtension.lowercase() }
+                    .filter { it in DllOverrides.PREFER_GAME_FOLDER }
+                    .distinct().sorted()
+            }.getOrDefault(emptyList())
+        }
+    }
+    val masterScope = if (foundDlls.isNotEmpty()) foundDlls else DllOverrides.PREFER_GAME_FOLDER
+    val allOn = DllOverrides.isEnabled(overrides, masterScope)
+    val anyOn = masterScope.any { DllOverrides.isEnabled(overrides, it) }
+    SettingsGroup("Game folder DLLs") {
+        SettingRow(
+            "Prefer game-folder DLLs",
+            detail = "Loads the game's own copies of " + DllOverrides.PREFER_GAME_FOLDER.joinToString(", ") +
+                " instead of Wine's. Needed by many wrappers and mod loaders. Graphics DLLs are never included - DXVK/VKD3D own those.",
+            icon = Icons.Folder,
+            trailing = {
+                Toggle(allOn) { on ->
+                    val next = if (on) DllOverrides.enable(overrides, masterScope)
+                    else DllOverrides.disable(overrides, baseline, masterScope)
+                    set(Option("envVars", DllOverrides.VAR), next)
+                }
+            },
+        )
+        if (foundDlls.isNotEmpty()) {
+            SettingRow("Detected in the game folder - toggle each individually:", trailing = {})
+            foundDlls.forEach { dll ->
+                SettingRow(
+                    dll, icon = Icons.Package,
+                    trailing = {
+                        Toggle(DllOverrides.isEnabled(overrides, dll)) { on ->
+                            val next = if (on) DllOverrides.enable(overrides, dll)
+                            else DllOverrides.disable(overrides, baseline, dll)
+                            set(Option("envVars", DllOverrides.VAR), next)
+                        }
+                    },
+                )
+            }
+        }
+        if (anyOn && !allOn) Text(
+            "Some game-folder DLLs on - see below.",
+            Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp), color = Amber, style = MaterialTheme.typography.labelSmall,
+        )
+    }
     SettingsGroup("Take from Microsoft instead of Wine") {
         this@WineSection.choices.componentIds.forEach { Switch(this@WineSection.choices.componentName(it), O.component(it), icon = Icons.Package) }
     }

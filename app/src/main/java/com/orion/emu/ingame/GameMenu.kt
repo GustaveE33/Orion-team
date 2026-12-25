@@ -59,6 +59,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameMillis
@@ -190,7 +191,7 @@ fun GameMenu(session: GameSession, page: Page, hud: HudSettings, actions: MenuAc
         CompositionLocalProvider(LocalBare provides true, LocalPadScope provides scope) {
             val scroll = rememberScrollState()
             Column(
-                // the ring around what has the focus is drawn on its edge, which at the top and bottom needs room
+                // Keep the focus ring clear at both ends, with enough scroll tail to reveal the last focused control.
                 Modifier.weight(1f, fill = false).fillMaxWidth().fadingEnds(scroll).verticalScroll(scroll).padding(vertical = 4.dp).focusRequester(scope.whole).focusGroup(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -207,7 +208,7 @@ fun GameMenu(session: GameSession, page: Page, hud: HudSettings, actions: MenuAc
                     Page.FRIENDS -> session.friends?.let { FriendsPage(it) }
                     Page.LOGS -> session.logs?.let { LogsPage(it) }
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(40.dp))
             }
         }
     }
@@ -369,7 +370,12 @@ private fun Tile(
     icon: ImageVector, label: String, modifier: Modifier, on: Boolean = false, danger: Boolean = false,
     source: MutableInteractionSource? = null, ring: Float = 0f, onClick: () -> Unit,
 ) {
-    Column(modifier.pressable(scale = 0.94f, source = source, onClick = onClick).padding(vertical = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    val focusSource = remember(source) { source ?: MutableInteractionSource() }
+    val focused by focusSource.collectIsFocusedAsState()
+    Column(
+        modifier.pressable(scale = 0.94f, source = focusSource, ring = Color.Transparent, onClick = onClick).padding(vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         val tint = when {
             danger && on -> 0xFFE0473D.toInt()
             on -> AmberDeep.toArgb()
@@ -386,6 +392,10 @@ private fun Tile(
                     Ink, -90f, 360f * ring, useCenter = false, topLeft = Offset(line / 2, line / 2),
                     size = Size(size.width - line, size.height - line), style = Stroke(line, cap = StrokeCap.Round),
                 )
+            }
+            if (focused) {
+                val line = 2.dp.toPx()
+                drawCircle(Amber, radius = (minOf(size.width, size.height) / 2f - line).coerceAtLeast(0f), style = Stroke(line))
             }
         }
         Box(face, contentAlignment = Alignment.Center) {
