@@ -153,7 +153,7 @@ fun FirstStartScreen(model: LibraryViewModel, host: Host, install: Install) {
             val landscape = maxWidth > maxHeight
             val heading: @Composable () -> Unit = { Heading(now, install, size, access) }
             val panel: @Composable () -> Unit = { Panel(now, install, shown, access, model, host, task, finishing = asked && task == null, onAsk = { asked = true }) }
-            val buttons: @Composable () -> Unit = { Buttons(now, install, access, model) }
+            val buttons: @Composable () -> Unit = { Buttons(now, install, access, model, host) }
             val insets = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
             if (landscape) {
                 Row(insets.padding(horizontal = 32.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
@@ -236,7 +236,7 @@ private fun Panel(phase: Phase, install: Install, shown: Float, access: Boolean,
     }
     if (phase == Phase.RUN) Progress(install, shown)
     if (phase == Phase.DONE && install.first) Achievement()
-    if (phase == Phase.PICK) WineChoice(model, task, Modifier.fillMaxWidth(), finishing, onAsk)
+    if (phase == Phase.PICK) WineChoice(model, host, task, Modifier.fillMaxWidth(), finishing, onAsk)
 }
 
 @Composable
@@ -271,12 +271,44 @@ private fun Progress(install: Install, shown: Float) {
 }
 
 @Composable
-private fun Buttons(phase: Phase, install: Install, access: Boolean, model: LibraryViewModel) {
+private fun Buttons(phase: Phase, install: Install, access: Boolean, model: LibraryViewModel, host: Host) {
     val button = Modifier.fillMaxWidth().heightIn(min = 52.dp)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         when (phase) {
-            Phase.FAILED -> AccentButton("Try again", button) { model.installSystem() }
-            Phase.ASK -> AccentButton("Download", button, enabled = access) { SystemSetup.accept() }
+            Phase.FAILED -> {
+                val context = LocalContext.current
+                var importError by remember { mutableStateOf<String?>(null) }
+                AccentButton("Try again", button) { model.installSystem() }
+                if (model.fileAccess && com.orion.emu.library.SetupBundle.hasBackup(context)) {
+                    GlassButton("Import saved setup & Proton", button) {
+                        importError = null
+                        model.importSetup { importError = it }
+                    }
+                    importError?.let { msg ->
+                        Text(msg, color = Danger, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            Phase.ASK -> {
+                val context = LocalContext.current
+                var importError by remember { mutableStateOf<String?>(null) }
+                AccentButton("Download", button, enabled = access) { SystemSetup.accept() }
+                GlassButton(
+                    "Import saved setup & Proton",
+                    button,
+                    enabled = model.fileAccess,
+                ) {
+                    if (!com.orion.emu.library.SetupBundle.hasBackup(context)) {
+                        importError = "No backup found in Orion/SetupBackup"
+                        return@GlassButton
+                    }
+                    importError = null
+                    model.importSetup { importError = it }
+                }
+                importError?.let { msg ->
+                    Text(msg, color = Danger, style = MaterialTheme.typography.bodySmall)
+                }
+            }
             Phase.PICK -> {
                 GlassButton("Browse all sources", button) { model.browseSources() }
                 GlassButton("Choose later", button) { model.closeInstall() }
@@ -352,12 +384,20 @@ private fun FunLine() {
 
 /** Orion's own pick of a Wine: one tap to download it, with its progress. */
 @Composable
-private fun WineChoice(model: LibraryViewModel, task: PackageTask?, modifier: Modifier, finishing: Boolean, onAsk: () -> Unit) {
+private fun WineChoice(model: LibraryViewModel, host: Host, task: PackageTask?, modifier: Modifier, finishing: Boolean, onAsk: () -> Unit) {
     val offer = model.recommended
     val context = LocalContext.current
+    var importError by remember { mutableStateOf<String?>(null) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (offer == null) {
             Text("Orion's pick could not be found just now. Browse the sources, or try again later.", color = Quiet, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp))
+            if (com.orion.emu.library.SetupBundle.hasBackup(context)) {
+                GlassButton("Import saved setup & Proton", Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    importError = null
+                    model.importSetup { importError = it }
+                }
+                importError?.let { err -> Text(err, color = Danger, style = MaterialTheme.typography.bodySmall) }
+            }
             return@Column
         }
         val name = friendly(offer.verName)
@@ -385,7 +425,16 @@ private fun WineChoice(model: LibraryViewModel, task: PackageTask?, modifier: Mo
                 )
                 Text("Finishing up\u2026", color = Quiet, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp))
             }
-            else -> AccentButton("Download recommended", Modifier.fillMaxWidth().heightIn(min = 48.dp)) { onAsk(); model.downloadRecommended() }
+            else -> {
+                AccentButton("Download recommended", Modifier.fillMaxWidth().heightIn(min = 48.dp)) { onAsk(); model.downloadRecommended() }
+                if (com.orion.emu.library.SetupBundle.hasBackup(context)) {
+                    GlassButton("Import saved setup & Proton", Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        importError = null
+                        model.importSetup { importError = it }
+                    }
+                    importError?.let { err -> Text(err, color = Danger, style = MaterialTheme.typography.bodySmall) }
+                }
+            }
         }
     }
 }
