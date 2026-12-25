@@ -2055,9 +2055,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
             exit();
         });
 
-        // Add the launcher to our environment
-        environment.addComponent(guestProgramLauncherComponent);
+        // Add RamBooster before the launcher so pre-launch trims start right alongside container startup
         environment.addComponent(new RamBoosterComponent(container, shortcut));
+        environment.addComponent(guestProgramLauncherComponent);
 
         // Start all environment components (XServer, Audio, etc.)
         environment.startEnvironmentComponents();

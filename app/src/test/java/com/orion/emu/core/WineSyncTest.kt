@@ -55,7 +55,19 @@ class WineSyncTest {
         assertEquals(WineSync.NTSYNC, WineSync.resolve(WineSync.ESYNC, WineSync.NTSYNC, "WINEESYNC=1", ""))
         assertEquals(WineSync.NTSYNC, WineSync.resolve(WineSync.ESYNC, "", "WINEESYNC=1", "WINENTSYNC=1"))
         assertEquals(WineSync.WINESERVER, WineSync.resolve("", "", "WINEESYNC=0", ""))
-        assertEquals(WineSync.ESYNC, WineSync.resolve("", "", "", ""))
+        assertEquals(WineSync.AUTO, WineSync.resolve("", "", "", ""))
+        assertEquals(WineSync.NTSYNC, WineSync.effectiveMode(WineSync.AUTO, ntsyncSupported = true))
+        assertEquals(WineSync.ESYNC, WineSync.effectiveMode(WineSync.AUTO, ntsyncSupported = false))
+
+        val autoNt = EnvVars()
+        WineSync.apply(autoNt, WineSync.AUTO, ntsyncSupported = true)
+        assertEquals("1", autoNt.get("WINENTSYNC"))
+        assertEquals("0", autoNt.get("WINEESYNC"))
+
+        val autoEsync = EnvVars()
+        WineSync.apply(autoEsync, WineSync.AUTO, ntsyncSupported = false)
+        assertEquals("0", autoEsync.get("WINENTSYNC"))
+        assertEquals("1", autoEsync.get("WINEESYNC"))
     }
 
     @Test

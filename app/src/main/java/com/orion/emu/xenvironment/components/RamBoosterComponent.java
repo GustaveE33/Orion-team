@@ -22,6 +22,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public class RamBoosterComponent extends EnvironmentComponent {
     private static final String TAG = "RamBoosterComponent";
+    public static final String PROFILE_PRELAUNCH = "prelaunch";
     private final Container container;
     private final Shortcut shortcut;
     private ScheduledExecutorService executor;
@@ -134,11 +135,19 @@ public class RamBoosterComponent extends EnvironmentComponent {
         if (!isEnabled()) return;
 
         stopped = false;
+        String profile = getProfile();
+        Log.i(TAG, "RamBooster started. Profile: " + profile);
+
+        if (PROFILE_PRELAUNCH.equals(profile)) {
+            Log.i(TAG, "Pre-launch trim: clearing background apps once at launch.");
+            triggerBoost(35.0, 1500);
+            return;
+        }
+
         executor = Executors.newSingleThreadScheduledExecutor();
         executor.scheduleWithFixedDelay(this::checkMemory, 5, 2, TimeUnit.SECONDS);
-        Log.i(TAG, "RamBooster started. Profile: " + getProfile());
 
-        boolean isSmart = getProfile().equals("smart");
+        boolean isSmart = profile.equals("smart");
         if (isSmart) {
             Log.i(TAG, "Smart Auto: Executing Startup Pre-Flush to vacate background apps into zRAM.");
             triggerBoost(35.0, 2000);

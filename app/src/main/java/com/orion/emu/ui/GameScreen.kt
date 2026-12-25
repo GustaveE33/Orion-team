@@ -656,19 +656,22 @@ private fun Sheets(model: LibraryViewModel, host: Host, game: Game, settings: Ga
         Sheet.RESOLUTION -> {
             val context = LocalContext.current
             // the sizes in the phone's own shape first: with them a game fills the whole screen
-            val fitting = remember { DeviceScreen.sizes(DeviceScreen.panel(context)) }
+            val panel = remember { DeviceScreen.panel(context) }
+            val perfSizes = remember { DeviceScreen.performanceSizes(panel) }
+            val fitting = remember { DeviceScreen.sizes(panel) }
             val standard = Container.DEFAULT_SCREEN_SIZE
             val others = (listOfNotNull(settings?.resolution) + RESOLUTIONS).distinct()
-                .filter { it != DeviceScreen.AUTO && it != standard && it !in fitting && it != CUSTOM_CHOICE }
+                .filter { it != DeviceScreen.AUTO && it != standard && it !in perfSizes && it !in fitting && it != CUSTOM_CHOICE }
                 .sortedBy { it.substringBefore('x').toIntOrNull() ?: 0 }
             ChoiceDialog(
                 "Resolution",
-                ((listOf(standard) + fitting + others).distinct() + CUSTOM_CHOICE).map { it to if (it == CUSTOM_CHOICE) "Custom" else resolutionText(it) },
+                ((listOf(standard) + perfSizes + fitting + others).distinct() + CUSTOM_CHOICE).map { it to if (it == CUSTOM_CHOICE) "Custom" else resolutionText(it) },
                 settings?.resolution, close,
                 detail = {
                     when (it) {
                         standard -> "The default"
                         CUSTOM_CHOICE -> "Type your own width and height"
+                        in perfSizes -> "Performance · fills this screen with GSR 1 upscaling"
                         in fitting -> "Fills this screen"
                         else -> null
                     }

@@ -54,6 +54,9 @@ public class PerformanceBooster {
     }
 
     private static native void nativeSetSpinners(int[] cpus);
+    private static native int nativeScanBusyThreads(int uid, int maxThreads, int maxSpinnerCpus, int[] outTids, int[] outCpus);
+    private static native void nativeResetScan();
+    private static native double nativeMeasureClockRatio(int[] cpus);
 
     public enum Mode { OFF, AUTO, HINT, SPINNER }
 
@@ -80,6 +83,8 @@ public class PerformanceBooster {
     private boolean spinnerDecided;      // the warm-up judgement has been made
     private int[] spinnerCpus = new int[0];
     private int[] busyCpus = new int[0];
+    private final int[] scanTidsBuf = new int[MAX_THREADS];
+    private final int[] scanCpusBuf = new int[MAX_SPINNER_CPUS];
     private double clockRatio = -1;      // average current/max clock of the CPUs the game runs on, -1 when unknown
     private final double[] ratioWindow = new double[RATIO_WINDOW];
     private int ratioCount, ratioIndex;
@@ -110,6 +115,7 @@ public class PerformanceBooster {
         lastRecheck = startedAt;
         spinnerDecided = mode != Mode.AUTO;
         spinnerWanted = mode == Mode.SPINNER;
+        try { nativeResetScan(); } catch (Throwable ignored) {}
 
         PerformanceHintManager manager = null;
         if (mode != Mode.SPINNER && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -162,6 +168,7 @@ public class PerformanceBooster {
         setSpinners(new int[0]);
         sessionTids = new int[0];
         previousTicks.clear();
+        try { nativeResetScan(); } catch (Throwable ignored) {}
         hintInUse = false;
         Log.d(TAG, "Stopped");
     }
@@ -333,6 +340,33 @@ public class PerformanceBooster {
 
     /** The threads that used the most CPU since the last scan (across every process of our user id) and where they run. */
     private void scanThreads() {
+        try {
+            int packed = nativeScanBusyThreads(myUid, MAX_THREADS, MAX_SPINNER_CPUS, scanTidsBuf, scanCpusBuf);
+            if (packed >= 0) {
+                int tidCount = Math.min(MAX_THREADS, (packed >>> 8) & 0xffff);
+                int cpuCount = Math.min(MAX_SPINNER_CPUS, packed & 0xff);
+                if (!matchesPrefix(busyThreads, scanTidsBuf, tidCount)) {
+                    busyThreads = Arrays.copyOf(scanTidsBuf, tidCount);
+                }
+                if (!matchesPrefix(busyCpus, scanCpusBuf, cpuCount)) {
+                    busyCpus = Arrays.copyOf(scanCpusBuf, cpuCount);
+                }
+                return;
+            }
+        } catch (Throwable ignored) {}
+
+        scanThreadsJavaFallback();
+    }
+
+    private static boolean matchesPrefix(int[] existing, int[] buf, int count) {
+        if (existing.length != count) return false;
+        for (int i = 0; i < count; i++) {
+            if (existing[i] != buf[i]) return false;
+        }
+        return true;
+    }
+
+    private void scanThreadsJavaFallback() {
         File[] procs = new File("/proc").listFiles();
         if (procs == null) return;
 
@@ -381,6 +415,11 @@ public class PerformanceBooster {
 
     /** Average current/max clock of the given CPUs, or -1 when the clocks cannot be read on this phone. */
     private double measureClockRatio(int[] cpus) {
+        if (cpus.length == 0) return -1;
+        try {
+            return nativeMeasureClockRatio(cpus);
+        } catch (Throwable ignored) {}
+
         double sum = 0;
         int count = 0;
         for (int cpu : cpus) {
