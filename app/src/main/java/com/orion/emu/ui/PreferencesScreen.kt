@@ -353,7 +353,6 @@ fun PreferencesScreen(model: LibraryViewModel, host: Host) {
         SettingRow(
             "Follow system colors",
             detail = if (dynamic) "Use the wallpaper's Material You colors instead" else "Needs Android 12 or newer",
-            icon = Icons.Palette,
             onClick = if (dynamic) ({
                 followSystem = true
                 chooseFollowSystem(context, true)
