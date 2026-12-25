@@ -48,6 +48,19 @@ interface Host {
     fun pickFolder(onPicked: (Uri) -> Unit)
 }
 
+/** Frontend orientation choices; the game display activity keeps its own orientation policy. */
+internal object UiMode {
+    const val PREFERENCE_KEY = "ui_mode"
+    const val HANDHELD = 0
+    const val PORTRAIT = 1
+
+    fun requestedOrientation(mode: Int): Int = if (mode == PORTRAIT) {
+        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    } else {
+        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    }
+}
+
 class LibraryActivity : ComponentActivity(), Host {
 
     private val model: LibraryViewModel by viewModels()
@@ -115,7 +128,12 @@ class LibraryActivity : ComponentActivity(), Host {
 
         // test builds can show another device's window ("673x841", in dp) and a library padded to many games
         val window = if (BuildConfig.BUILD_TYPE != "release") intent.getStringExtra("orionWindow")?.split('x')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 } else null
-        if (window != null) requestedOrientation = if (window[0] > window[1]) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        requestedOrientation = if (window != null) {
+            if (window[0] > window[1]) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        } else {
+            val mode = PreferenceManager.getDefaultSharedPreferences(this).getInt(UiMode.PREFERENCE_KEY, UiMode.HANDHELD)
+            UiMode.requestedOrientation(mode)
+        }
         if (BuildConfig.BUILD_TYPE != "release") model.padTo = intent.getIntExtra("orionManyGames", 0)
 
         setContent {
