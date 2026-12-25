@@ -4,20 +4,10 @@
 #include <cstdio>
 #include <cmath>
 #include <future>
-#include <pthread.h>
-#include <sys/resource.h>
-#include <sys/syscall.h>
-#include <unistd.h>
 #include <android/bitmap.h>
 
 #define LOG_TAG "EGLRenderer"
 #define printf(...) __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG, __VA_ARGS__)
-
-/** Names this thread and asks for a slightly higher priority; ignored when the system says no. */
-static void makeDisplayThread(const char *name) {
-    pthread_setname_np(pthread_self(), name);
-    if (setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -2) != 0) { /* keep the current priority */ }
-}
 
 void EGLRenderer::start() {
     if (renderingThread.joinable()) {
@@ -104,7 +94,6 @@ void EGLRenderer::resume() {
 }
 
 void EGLRenderer::renderingThreadLoop() {
-    makeDisplayThread("OrionRenderer");
     bool createEGLSurface = false;
     bool surfaceChanged = false;
     bool hasSurface = false;

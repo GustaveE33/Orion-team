@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
@@ -169,24 +170,26 @@ fun PreferencesScreen(model: LibraryViewModel, host: Host) {
             item {
                 SettingsGroup("Look", wide) {
                     SettingRow("Theme", value = look.title, onClick = { choosingLook = true }, icon = Icons.Palette)
-                    SettingRow("Color", value = accent.title, onClick = { choosingAccent = true }, icon = Icons.Drop)
+                    SettingRow(
+                        "Color", value = if (followSystem) "Wallpaper" else accent.title,
+                        onClick = { choosingAccent = true }, icon = Icons.Drop,
+                    )
                     Chosen(
                         UiMode.PREFERENCE_KEY, UiMode.HANDHELD, "UI mode", Icons.Screen,
                         listOf("Handheld", "Portrait"),
                         onChoice = { host.activity.requestedOrientation = UiMode.requestedOrientation(it) },
                     )
+                    val amoledApplies = look == OrionLook.M3_EXPRESSIVE
                     SettingRow(
                         "AMOLED black", icon = Icons.Monitor,
-                        detail = "True black backgrounds with very dark cards; best on AMOLED screens",
-                        onClick = { amoled = !amoled; chooseAmoled(context, amoled) },
-                        trailing = { Toggle(amoled) { amoled = it; chooseAmoled(context, it) } },
-                    )
-                    val dynamic = android.os.Build.VERSION.SDK_INT >= 31
-                    SettingRow(
-                        "Follow system colors", icon = Icons.Palette,
-                        detail = if (dynamic) "Take the wallpaper's Material You colors instead of the Color chosen above" else "Needs Android 12 or newer",
-                        onClick = if (dynamic) ({ followSystem = !followSystem; chooseFollowSystem(context, followSystem) }) else null,
-                        trailing = if (dynamic) ({ Toggle(followSystem) { followSystem = it; chooseFollowSystem(context, it) } }) else null,
+                        detail = if (amoledApplies) "True black backgrounds with very dark cards; best on AMOLED screens" else "The Orion look is already black",
+                        onClick = if (amoledApplies) ({ amoled = !amoled; chooseAmoled(context, amoled) }) else null,
+                        trailing = {
+                            Toggle(
+                                amoled,
+                                Modifier.graphicsLayer { alpha = if (amoledApplies) 1f else 0.4f },
+                            ) { if (amoledApplies) { amoled = it; chooseAmoled(context, it) } }
+                        },
                     )
                     Column(Modifier.padding(bottom = 6.dp)) {
                         SettingRow("Text size", value = "${(fontScale * 100).roundToInt()} %", icon = Icons.Lines, detail = "Scales text in Orion's screens")
@@ -332,16 +335,26 @@ fun PreferencesScreen(model: LibraryViewModel, host: Host) {
     }
 
     if (choosingAccent) GlassDialog("Color", { choosingAccent = false }) {
+        val dynamic = android.os.Build.VERSION.SDK_INT >= 31
+        SettingRow(
+            "Follow system colors",
+            detail = if (dynamic) "Take the wallpaper's Material You colors instead of one below" else "Needs Android 12 or newer",
+            icon = Icons.Palette,
+            onClick = if (dynamic) ({ followSystem = !followSystem; chooseFollowSystem(context, followSystem) }) else null,
+            trailing = if (dynamic) ({ Toggle(followSystem) { followSystem = it; chooseFollowSystem(context, it) } }) else null,
+        )
         OrionAccent.entries.forEach { option ->
             SettingRow(
                 option.title,
                 detail = option.description,
                 onClick = {
+                    followSystem = false
+                    chooseFollowSystem(context, false)
                     accent = option
                     chooseAccent(context, option)
                     choosingAccent = false
                 },
-                trailing = { Tick(accent == option) },
+                trailing = { Tick(!followSystem && accent == option) },
             )
         }
     }

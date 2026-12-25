@@ -609,7 +609,7 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
     }
 
     private void addBox64EnvVars(EnvVars envVars, boolean enableLogs) {
-        envVars.put("BOX64_NOBANNER", enableLogs ? "0" : "1");
+        envVars.put("BOX64_NOBANNER", ProcessHelper.PRINT_DEBUG && enableLogs ? "0" : "1");
         envVars.put("BOX64_DYNAREC", "1");
 
         if (enableLogs) {

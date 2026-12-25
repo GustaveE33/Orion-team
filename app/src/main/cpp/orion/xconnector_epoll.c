@@ -12,19 +12,11 @@
 #include <jni.h>
 #include <android/log.h>
 #include <pthread.h>
-#include <sys/resource.h>
-#include <sys/syscall.h>
 
 #include "jni_utils.h"
 #include "orion.h"
 
 #define MAX_EVENTS 10
-
-/** Names this thread and asks for a slightly higher priority; ignored when the system says no. */
-static void makeInputThread(const char *name) {
-    pthread_setname_np(pthread_self(), name);
-    if (setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -1) != 0) { /* keep the current priority */ }
-}
 
 typedef struct JMethods {
     JavaVM* jvm;
@@ -190,7 +182,6 @@ static void XConnectorEpoll_killConnection(XConnectorEpoll* connector, Connected
 }
 
 static void* pollThread(void* param) {
-    makeInputThread("OrionXClient");
     ConnectedClient* client = param;
     loadJMethods(&client->jmethods);
     JMethods* jmethods = &client->jmethods;
@@ -230,7 +221,6 @@ static void XConnectorEpoll_handleNewConnection(XConnectorEpoll* connector, int 
 }
 
 static void* epollThread(void* param) {
-    makeInputThread("OrionXServer");
     XConnectorEpoll* connector = param;
     JMethods* jmethods = &connector->jmethods;
     loadJMethods(jmethods);
