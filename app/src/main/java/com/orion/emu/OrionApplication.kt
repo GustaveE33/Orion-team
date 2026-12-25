@@ -11,6 +11,7 @@ import com.orion.emu.library.Reports
 import com.orion.emu.ui.covers
 import com.orion.emu.ui.headers
 import com.orion.emu.ui.initializeAccent
+import com.orion.emu.ui.initializeAppearance
 import com.orion.emu.ui.initializeLook
 import java.io.File
 
@@ -22,6 +23,7 @@ class OrionApplication : Application(), ImageLoaderFactory {
         Reports.install(this)
         initializeAccent(this)
         initializeLook(this)
+        initializeAppearance(this)
         Tr.init(this)
     }
 

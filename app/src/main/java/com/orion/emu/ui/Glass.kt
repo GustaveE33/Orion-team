@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.WindowInsets
 import android.content.res.Configuration
+import android.os.Build
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Shadow
@@ -124,6 +125,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -140,6 +142,14 @@ import com.orion.emu.widget.GlassPainter
 val Night: Color get() = if (isM3Expressive) ExpressiveCanvas else Color(0xFF000000)
 const val ORION_ACCENT_PREFERENCE = "orion_accent_color"
 const val ORION_LOOK_PREFERENCE = "orion_look"
+const val ORION_AMOLED_PREFERENCE = "orion_amoled"
+const val ORION_FOLLOW_SYSTEM_PREFERENCE = "orion_follow_system"
+const val ORION_FONT_SCALE_PREFERENCE = "orion_font_scale"
+const val ORION_UI_SCALE_PREFERENCE = "orion_ui_scale"
+const val FONT_SCALE_MIN = 0.8f
+const val FONT_SCALE_MAX = 1.4f
+const val UI_SCALE_MIN = 0.8f
+const val UI_SCALE_MAX = 1.25f
 
 enum class OrionAccent(
     val key: String,
@@ -174,10 +184,34 @@ enum class OrionLook(val key: String, val title: String, val description: String
 
 private val activeAccent = mutableStateOf(OrionAccent.ORANGE)
 private val activeLook = mutableStateOf(OrionLook.ORION)
+private val activeAmoled = mutableStateOf(false)
+private val activeFollowSystem = mutableStateOf(false)
+private val activeFontScale = mutableStateOf(1f)
+private val activeUiScale = mutableStateOf(1f)
+private val activeDynamicPalette = mutableStateOf<DynamicPalette?>(null)
+
+/** The Android 12+ Material You palette, read from the framework's dynamic color resources. */
+private data class DynamicPalette(
+    val primary: Color,
+    val light: Color,
+    val deep: Color,
+    val onAccent: Color,
+    val surfaceBase: Color,
+    val surfaceLowBase: Color,
+    val surfaceHighBase: Color,
+)
+
 private val isM3Expressive get() = activeLook.value == OrionLook.M3_EXPRESSIVE
-private val SurfaceBase = Color(0xFF101116)
-private val SurfaceLowBase = Color(0xFF191A20)
-private val SurfaceHighBase = Color(0xFF25262D)
+private val isAmoled get() = activeAmoled.value
+private val dynamicPalette get() = if (activeFollowSystem.value) activeDynamicPalette.value else null
+private val DefaultSurfaceBase = Color(0xFF101116)
+private val DefaultSurfaceLowBase = Color(0xFF191A20)
+private val DefaultSurfaceHighBase = Color(0xFF25262D)
+private val AmoledSurfaceBase = Color(0xFF08080A)
+private val AmoledSurfaceRaised = Color(0xFF121214)
+private val SurfaceBase get() = dynamicPalette?.surfaceBase ?: DefaultSurfaceBase
+private val SurfaceLowBase get() = dynamicPalette?.surfaceLowBase ?: DefaultSurfaceLowBase
+private val SurfaceHighBase get() = dynamicPalette?.surfaceHighBase ?: DefaultSurfaceHighBase
 
 private fun tonalSurface(base: Color, source: Color, amount: Float) = Color(
     red = base.red * (1f - amount) + source.red * amount,
@@ -186,14 +220,14 @@ private fun tonalSurface(base: Color, source: Color, amount: Float) = Color(
     alpha = 1f,
 )
 
-private val ExpressiveCanvas get() = tonalSurface(SurfaceBase, Amber, 0.07f)
-private val ExpressiveSurface get() = tonalSurface(SurfaceLowBase, Amber, 0.12f)
-private val ExpressiveSurfaceRaised get() = tonalSurface(SurfaceHighBase, AmberLight, 0.16f)
+private val ExpressiveCanvas get() = if (isAmoled) Color(0xFF000000) else tonalSurface(SurfaceBase, Amber, 0.07f)
+private val ExpressiveSurface get() = if (isAmoled) tonalSurface(AmoledSurfaceBase, Amber, 0.06f) else tonalSurface(SurfaceLowBase, Amber, 0.12f)
+private val ExpressiveSurfaceRaised get() = if (isAmoled) tonalSurface(AmoledSurfaceRaised, AmberLight, 0.08f) else tonalSurface(SurfaceHighBase, AmberLight, 0.16f)
 
-val Amber get() = activeAccent.value.primary
-val AmberLight get() = activeAccent.value.light
-val AmberDeep get() = activeAccent.value.deep
-val OnAmber get() = activeAccent.value.onAccent
+val Amber get() = dynamicPalette?.primary ?: activeAccent.value.primary
+val AmberLight get() = dynamicPalette?.light ?: activeAccent.value.light
+val AmberDeep get() = dynamicPalette?.deep ?: activeAccent.value.deep
+val OnAmber get() = dynamicPalette?.onAccent ?: activeAccent.value.onAccent
 private val ExpressiveSecondary get() = AmberLight
 private val ExpressiveTertiary get() = AmberDeep
 
@@ -205,6 +239,36 @@ fun savedLook(context: Context): OrionLook = OrionLook.fromKey(
     PreferenceManager.getDefaultSharedPreferences(context).getString(ORION_LOOK_PREFERENCE, null),
 )
 
+fun savedAmoled(context: Context): Boolean =
+    PreferenceManager.getDefaultSharedPreferences(context).getBoolean(ORION_AMOLED_PREFERENCE, false)
+
+fun savedFollowSystem(context: Context): Boolean =
+    PreferenceManager.getDefaultSharedPreferences(context).getBoolean(ORION_FOLLOW_SYSTEM_PREFERENCE, false)
+
+fun savedFontScale(context: Context): Float =
+    runCatching { PreferenceManager.getDefaultSharedPreferences(context).getFloat(ORION_FONT_SCALE_PREFERENCE, 1f) }
+        .getOrDefault(1f).coerceIn(FONT_SCALE_MIN, FONT_SCALE_MAX)
+
+fun savedUiScale(context: Context): Float =
+    runCatching { PreferenceManager.getDefaultSharedPreferences(context).getFloat(ORION_UI_SCALE_PREFERENCE, 1f) }
+        .getOrDefault(1f).coerceIn(UI_SCALE_MIN, UI_SCALE_MAX)
+
+/** The Android 12+ dynamic palette, resolved once and kept until the wallpaper or night mode changes. */
+private fun resolveDynamicPalette(context: Context): DynamicPalette? {
+    if (Build.VERSION.SDK_INT < 31) return null
+    val app = context.applicationContext
+    fun color(id: Int): Color? = runCatching { Color(app.getColor(id)) }.getOrNull()
+    val primary = color(android.R.color.system_accent1_200) ?: return null
+    val light = color(android.R.color.system_accent1_100) ?: primary
+    val deep = color(android.R.color.system_accent1_600)
+        ?: color(android.R.color.system_accent1_700) ?: primary
+    val onAccent = color(android.R.color.system_accent1_800) ?: Color(0xFF241204)
+    val base = color(android.R.color.system_neutral1_900) ?: DefaultSurfaceBase
+    val low = color(android.R.color.system_neutral1_800) ?: DefaultSurfaceLowBase
+    val high = color(android.R.color.system_neutral1_700) ?: DefaultSurfaceHighBase
+    return DynamicPalette(primary, light, deep, onAccent, base, low, high)
+}
+
 fun initializeAccent(context: Context) {
     activeAccent.value = savedAccent(context)
     syncCustomControlTheme()
@@ -212,6 +276,39 @@ fun initializeAccent(context: Context) {
 
 fun initializeLook(context: Context) {
     activeLook.value = savedLook(context)
+    syncCustomControlTheme()
+}
+
+/** Called once at startup before the first screen, and by [reloadAppearance]. */
+fun initializeAppearance(context: Context) {
+    activeAmoled.value = savedAmoled(context)
+    activeFollowSystem.value = savedFollowSystem(context)
+    activeFontScale.value = savedFontScale(context)
+    activeUiScale.value = savedUiScale(context)
+    refreshDynamicPalette(context)
+}
+
+/**
+ * Re-reads every appearance setting from storage. Safe to call on the UI thread between frames (the game HUD uses it
+ * when a preference changes); not during composition.
+ */
+fun reloadAppearance(context: Context) {
+    activeAccent.value = savedAccent(context)
+    activeLook.value = savedLook(context)
+    activeAmoled.value = savedAmoled(context)
+    activeFollowSystem.value = savedFollowSystem(context)
+    activeFontScale.value = savedFontScale(context)
+    activeUiScale.value = savedUiScale(context)
+    refreshDynamicPalette(context)
+}
+
+/**
+ * Re-resolves the Android 12+ palette (wallpaper change, activity resume, configuration change) and pushes the accent
+ * to the native glass painter. No-op before Android 12 or while follow system is off.
+ */
+fun refreshDynamicPalette(context: Context) {
+    val palette = if (activeFollowSystem.value) resolveDynamicPalette(context) else null
+    if (activeDynamicPalette.value != palette) activeDynamicPalette.value = palette
     syncCustomControlTheme()
 }
 
@@ -230,6 +327,54 @@ fun chooseLook(context: Context, look: OrionLook) {
         .putString(ORION_LOOK_PREFERENCE, look.key)
         .apply()
 }
+
+fun chooseAmoled(context: Context, on: Boolean) {
+    activeAmoled.value = on
+    syncCustomControlTheme()
+    PreferenceManager.getDefaultSharedPreferences(context).edit()
+        .putBoolean(ORION_AMOLED_PREFERENCE, on)
+        .apply()
+}
+
+fun chooseFollowSystem(context: Context, on: Boolean) {
+    activeFollowSystem.value = on
+    refreshDynamicPalette(context)
+    PreferenceManager.getDefaultSharedPreferences(context).edit()
+        .putBoolean(ORION_FOLLOW_SYSTEM_PREFERENCE, on)
+        .apply()
+}
+
+/** A live preview while the finger is still on the slider; [keepFontScale] writes the final value. */
+fun previewFontScale(scale: Float) {
+    activeFontScale.value = clampFontScale(scale)
+}
+
+fun keepFontScale(context: Context, scale: Float) {
+    val clamped = clampFontScale(scale)
+    activeFontScale.value = clamped
+    PreferenceManager.getDefaultSharedPreferences(context).edit()
+        .putFloat(ORION_FONT_SCALE_PREFERENCE, clamped)
+        .apply()
+}
+
+/** A live preview while the finger is still on the slider; [keepUiScale] writes the final value. */
+fun previewUiScale(scale: Float) {
+    activeUiScale.value = clampUiScale(scale)
+}
+
+fun keepUiScale(context: Context, scale: Float) {
+    val clamped = clampUiScale(scale)
+    activeUiScale.value = clamped
+    PreferenceManager.getDefaultSharedPreferences(context).edit()
+        .putFloat(ORION_UI_SCALE_PREFERENCE, clamped)
+        .apply()
+}
+
+/** Keeps a text scale within the range Orion draws with. */
+fun clampFontScale(scale: Float): Float = scale.coerceIn(FONT_SCALE_MIN, FONT_SCALE_MAX)
+
+/** Keeps an interface scale within the range Orion draws with. */
+fun clampUiScale(scale: Float): Float = scale.coerceIn(UI_SCALE_MIN, UI_SCALE_MAX)
 
 private fun syncCustomControlTheme() {
     GlassPainter.setExpressiveTheme(
@@ -322,8 +467,19 @@ fun OrionTheme(content: @Composable () -> Unit) {
         labelMedium = standardTypography.labelMedium.copy(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp),
         labelSmall = standardTypography.labelSmall.copy(fontSize = 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp),
     )
-    // the language decides which way the screen reads, so Arabic and Persian mirror
-    CompositionLocalProvider(LocalLayoutDirection provides Tr.direction) {
+    // the language decides which way the screen reads, so Arabic and Persian mirror; the card backing is told its
+    // live color, and the font/interface sizes are applied through the density so that sp and dp grow together
+    val systemDensity = LocalDensity.current
+    val uiScale = activeUiScale.value
+    val fontScale = activeFontScale.value
+    val scaledDensity = remember(systemDensity, uiScale, fontScale) {
+        Density(systemDensity.density * uiScale, systemDensity.fontScale * fontScale)
+    }
+    CompositionLocalProvider(
+        LocalLayoutDirection provides Tr.direction,
+        LocalDensity provides scaledDensity,
+        LocalCard provides CardBase,
+    ) {
     MaterialTheme(
         colorScheme = colors,
         typography = if (expressive) expressiveTypography else standardTypography,
@@ -337,8 +493,12 @@ private val CardBase: Color get() = if (isM3Expressive) ExpressiveSurface else C
 val ExpressiveLook: Boolean get() = isM3Expressive
 val ExpressiveCardSurface: Color get() = ExpressiveSurface
 
-/** The cards' own backing; a page that lays them over a picture asks for a thinner one. */
-val LocalCard = compositionLocalOf { CardBase }
+/**
+ * The cards' own backing; a page that lays them over a picture asks for a thinner one. OrionTheme provides its live
+ * color, so the look, wallpaper and black take effect everywhere at once. The old default cached a single tone once
+ * per process, which made a card surface keep a stale color until the app restarted.
+ */
+val LocalCard = compositionLocalOf<Color> { error("LocalCard requires OrionTheme") }
 
 /** Keeps words that stand on the open sky readable when a star passes behind them. */
 val Halo get() = Shadow(Night, Offset.Zero, 16f)
@@ -688,6 +848,7 @@ fun SettingRow(
     tag: String? = null,
     /** Keep focus feedback on a trailing switch even when the containing row is focused. */
     focusToggleAtTrailing: Boolean = false,
+    detailStyle: TextStyle = MaterialTheme.typography.bodySmall,
 ) {
     val tight = LocalInDialog.current
     val pad = LocalPadScope.current
@@ -711,7 +872,7 @@ fun SettingRow(
             IconTile(icon, lit = iconLit || own != null)
             Spacer(Modifier.width(12.dp))
         } else Spacer(Modifier.width(if (tight) 2.dp else 4.dp))
-        NameAndValue(title, value, detail, variable, if (own != null) Amber else InkSoft, Modifier.weight(1f), tag)
+        NameAndValue(title, value, detail, variable, if (own != null) Amber else InkSoft, Modifier.weight(1f), tag, detailStyle)
         if (own != null) {
             Spacer(Modifier.width(8.dp))
             RoundButton(Icons.Undo, "Use the container's", size = 28.dp, tint = Amber, onClick = own)
@@ -753,7 +914,7 @@ fun IconTile(icon: ImageVector, lit: Boolean = false, modifier: Modifier = Modif
  * one line beside it, and under the name where it does not, so that neither is ever squeezed into a narrow column.
  */
 @Composable
-private fun NameAndValue(title: String, value: String?, detail: String?, variable: String?, valueColor: Color, modifier: Modifier, tag: String? = null) {
+private fun NameAndValue(title: String, value: String?, detail: String?, variable: String?, valueColor: Color, modifier: Modifier, tag: String? = null, detailStyle: TextStyle = MaterialTheme.typography.bodySmall) {
     Layout(
         content = {
             Row(Modifier.layoutId("title"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -767,7 +928,7 @@ private fun NameAndValue(title: String, value: String?, detail: String?, variabl
                 value, Modifier.layoutId("value"), color = valueColor, style = MaterialTheme.typography.bodyMedium,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
-            if (detail != null) Text(detail, Modifier.layoutId("detail"), color = InkFaint, style = MaterialTheme.typography.bodySmall)
+            if (detail != null) Text(detail, Modifier.layoutId("detail"), color = InkFaint, style = detailStyle)
             if (variable != null) Text(
                 variable, Modifier.layoutId("variable"), color = InkFaint.copy(alpha = 0.8f),
                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
