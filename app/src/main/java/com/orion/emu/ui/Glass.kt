@@ -439,7 +439,11 @@ fun Modifier.pressable(
     )
     val focused by source.collectIsFocusedAsState()
     LaunchedEffect(focused) {
-        if (focused) bringIntoView.bringIntoView()
+        if (focused) {
+            bringIntoView.bringIntoView()
+            androidx.compose.runtime.withFrameNanos { }
+            bringIntoView.bringIntoView()
+        }
     }
     drawWithContent {
         drawContent()
