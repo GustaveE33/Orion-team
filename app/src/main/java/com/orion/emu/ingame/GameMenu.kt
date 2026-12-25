@@ -192,7 +192,7 @@ fun GameMenu(session: GameSession, page: Page, hud: HudSettings, actions: MenuAc
         CompositionLocalProvider(LocalBare provides true, LocalPadScope provides scope) {
             val scroll = rememberScrollState()
             Column(
-                // the ring around what has the focus is drawn on its edge, which at the top and bottom needs room
+                // Keep the focus ring clear at both ends, with enough scroll tail to reveal the last focused control.
                 Modifier.weight(1f, fill = false).fillMaxWidth().fadingEnds(scroll).verticalScroll(scroll).padding(vertical = 4.dp).focusRequester(scope.whole).focusGroup(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -209,7 +209,7 @@ fun GameMenu(session: GameSession, page: Page, hud: HudSettings, actions: MenuAc
                     Page.FRIENDS -> session.friends?.let { FriendsPage(it) }
                     Page.LOGS -> session.logs?.let { LogsPage(it) }
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(40.dp))
             }
         }
     }
