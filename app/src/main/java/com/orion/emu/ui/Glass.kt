@@ -625,7 +625,10 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawControllerFocus
     layoutDirection: androidx.compose.ui.unit.LayoutDirection,
 ) {
     val stroke = Stroke(2.dp.toPx())
-    if (shape == null) {
+    if (shape == CircleShape) {
+        val radius = (minOf(size.width, size.height) / 2f - stroke.width).coerceAtLeast(0f)
+        drawCircle(ring, radius = radius, style = stroke)
+    } else if (shape == null) {
         val corner = minOf(18.dp.toPx(), size.height / 2, size.width / 2)
         drawRoundRect(ring, style = stroke, cornerRadius = CornerRadius(corner))
     } else {
