@@ -65,7 +65,7 @@ private fun Kept(key: String, otherwise: Boolean, title: String, icon: androidx.
 
 /** A choice of Orion's own, kept the moment it is made: the [options] in a row, the one picked stored under [key]. */
 @Composable
-private fun Chosen(key: String, usual: Int, title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, options: List<String>, onChoice: (Int) -> Unit = {}) {
+private fun Chosen(key: String, usual: Int, title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, options: List<String>) {
     val context = LocalContext.current
     val preferences = remember { PreferenceManager.getDefaultSharedPreferences(context) }
     var selected by remember { mutableIntStateOf(preferences.getInt(key, usual).coerceIn(0, options.size - 1)) }
@@ -79,7 +79,6 @@ private fun Chosen(key: String, usual: Int, title: String, icon: androidx.compos
         Segmented(options, selected, Modifier.fillMaxWidth()) {
             selected = it
             preferences.edit().putInt(key, it).apply()
-            onChoice(it)
         }
     }
 }
@@ -166,11 +165,6 @@ fun PreferencesScreen(model: LibraryViewModel, host: Host) {
                 SettingsGroup("Look", wide) {
                     SettingRow("Theme", value = look.title, onClick = { choosingLook = true }, icon = Icons.Palette)
                     SettingRow("Color", value = accent.title, onClick = { choosingAccent = true }, icon = Icons.Drop)
-                    Chosen(
-                        UiMode.PREFERENCE_KEY, UiMode.HANDHELD, "UI mode", Icons.Screen,
-                        listOf("Handheld", "Portrait"),
-                        onChoice = { host.activity.requestedOrientation = UiMode.requestedOrientation(it) },
-                    )
                 }
             }
             item {
