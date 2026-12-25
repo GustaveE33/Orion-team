@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
@@ -101,6 +102,10 @@ fun PreferencesScreen(model: LibraryViewModel, host: Host) {
     var choosingLook by remember { mutableStateOf(false) }
     var accent by remember { mutableStateOf(savedAccent(context)) }
     var look by remember { mutableStateOf(savedLook(context)) }
+    var amoled by remember { mutableStateOf(savedAmoled(context)) }
+    var followSystem by remember { mutableStateOf(savedFollowSystem(context)) }
+    var fontScale by remember { mutableFloatStateOf(savedFontScale(context)) }
+    var uiScale by remember { mutableFloatStateOf(savedUiScale(context)) }
     var fontRevision by remember { mutableIntStateOf(0) }
     var removingFont by remember { mutableStateOf<String?>(null) }
     val fonts = remember(fontRevision, model.packageRevision) { MidiManager.getSoundFontDir(context).listFiles().orEmpty().map { it.name }.sorted() }
@@ -164,7 +169,50 @@ fun PreferencesScreen(model: LibraryViewModel, host: Host) {
             item {
                 SettingsGroup("Look", wide) {
                     SettingRow("Theme", value = look.title, onClick = { choosingLook = true }, icon = Icons.Palette)
-                    SettingRow("Color", value = accent.title, onClick = { choosingAccent = true }, icon = Icons.Drop)
+                    SettingRow(
+                        "Color", value = if (followSystem) "Wallpaper" else accent.title,
+                        onClick = { choosingAccent = true }, icon = Icons.Drop,
+                    )
+                    val amoledApplies = look == OrionLook.M3_EXPRESSIVE
+                    SettingRow(
+                        "AMOLED black", icon = Icons.Monitor,
+                        detail = if (amoledApplies) "True black backgrounds with very dark cards; best on AMOLED screens" else "The Orion look is already black",
+                        onClick = if (amoledApplies) ({ amoled = !amoled; chooseAmoled(context, amoled) }) else null,
+                        trailing = {
+                            Toggle(
+                                amoled,
+                                Modifier.graphicsLayer { alpha = if (amoledApplies) 1f else 0.4f },
+                            ) { if (amoledApplies) { amoled = it; chooseAmoled(context, it) } }
+                        },
+                    )
+                    Column(Modifier.padding(bottom = 6.dp)) {
+                        SettingRow(
+                            "Text size", value = "${(fontScale * 100).roundToInt()} %",
+                            detail = "Scales text in Orion's screens",
+                            icon = Icons.Lines,
+                            trailing = if (fontScale != 1f) ({
+                                RoundButton(Icons.Undo, "Reset text size to 100 %", size = 30.dp) { fontScale = 1f; keepFontScale(context, 1f) }
+                            }) else null,
+                        )
+                        GlassSlider(
+                            fontScale, { fontScale = it; previewFontScale(it) }, Modifier.padding(horizontal = 18.dp),
+                            range = FONT_SCALE_MIN..FONT_SCALE_MAX, onDone = { keepFontScale(context, fontScale) },
+                        )
+                    }
+                    Column(Modifier.padding(bottom = 6.dp)) {
+                        SettingRow(
+                            "Interface size", value = "${(uiScale * 100).roundToInt()} %",
+                            detail = "Scales buttons, spacing and icons across Orion",
+                            icon = Icons.Shapes,
+                            trailing = if (uiScale != 1f) ({
+                                RoundButton(Icons.Undo, "Reset interface size to 100 %", size = 30.dp) { uiScale = 1f; keepUiScale(context, 1f) }
+                            }) else null,
+                        )
+                        GlassSlider(
+                            uiScale, { uiScale = it; previewUiScale(it) }, Modifier.padding(horizontal = 18.dp),
+                            range = UI_SCALE_MIN..UI_SCALE_MAX, onDone = { keepUiScale(context, uiScale) },
+                        )
+                    }
                 }
             }
             item {
@@ -295,16 +343,38 @@ fun PreferencesScreen(model: LibraryViewModel, host: Host) {
     }
 
     if (choosingAccent) GlassDialog("Color", { choosingAccent = false }) {
-        OrionAccent.entries.forEach { option ->
+        val dynamic = android.os.Build.VERSION.SDK_INT >= 31
+        val accents = OrionAccent.entries
+        fun chooseAccentOption(option: OrionAccent) {
+            followSystem = false
+            chooseFollowSystem(context, false)
+            accent = option
+            chooseAccent(context, option)
+            choosingAccent = false
+        }
+        SettingRow(
+            accents.first().title,
+            detail = accents.first().description,
+            onClick = { chooseAccentOption(accents.first()) },
+            trailing = { Tick(!followSystem && accent == accents.first()) },
+        )
+        SettingRow(
+            "Follow system colors",
+            detail = if (dynamic) "Use the wallpaper's Material You colors instead" else "Needs Android 12 or newer",
+            detailStyle = MaterialTheme.typography.labelSmall,
+            onClick = if (dynamic) ({
+                followSystem = true
+                chooseFollowSystem(context, true)
+                choosingAccent = false
+            }) else null,
+            trailing = { Tick(followSystem) },
+        )
+        accents.drop(1).forEach { option ->
             SettingRow(
                 option.title,
                 detail = option.description,
-                onClick = {
-                    accent = option
-                    chooseAccent(context, option)
-                    choosingAccent = false
-                },
-                trailing = { Tick(accent == option) },
+                onClick = { chooseAccentOption(option) },
+                trailing = { Tick(!followSystem && accent == option) },
             )
         }
     }
