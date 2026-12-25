@@ -848,6 +848,7 @@ fun SettingRow(
     tag: String? = null,
     /** Keep focus feedback on a trailing switch even when the containing row is focused. */
     focusToggleAtTrailing: Boolean = false,
+    detailStyle: TextStyle = MaterialTheme.typography.bodySmall,
 ) {
     val tight = LocalInDialog.current
     val pad = LocalPadScope.current
@@ -871,7 +872,7 @@ fun SettingRow(
             IconTile(icon, lit = iconLit || own != null)
             Spacer(Modifier.width(12.dp))
         } else Spacer(Modifier.width(if (tight) 2.dp else 4.dp))
-        NameAndValue(title, value, detail, variable, if (own != null) Amber else InkSoft, Modifier.weight(1f), tag)
+        NameAndValue(title, value, detail, variable, if (own != null) Amber else InkSoft, Modifier.weight(1f), tag, detailStyle)
         if (own != null) {
             Spacer(Modifier.width(8.dp))
             RoundButton(Icons.Undo, "Use the container's", size = 28.dp, tint = Amber, onClick = own)
@@ -913,7 +914,7 @@ fun IconTile(icon: ImageVector, lit: Boolean = false, modifier: Modifier = Modif
  * one line beside it, and under the name where it does not, so that neither is ever squeezed into a narrow column.
  */
 @Composable
-private fun NameAndValue(title: String, value: String?, detail: String?, variable: String?, valueColor: Color, modifier: Modifier, tag: String? = null) {
+private fun NameAndValue(title: String, value: String?, detail: String?, variable: String?, valueColor: Color, modifier: Modifier, tag: String? = null, detailStyle: TextStyle = MaterialTheme.typography.bodySmall) {
     Layout(
         content = {
             Row(Modifier.layoutId("title"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -927,7 +928,7 @@ private fun NameAndValue(title: String, value: String?, detail: String?, variabl
                 value, Modifier.layoutId("value"), color = valueColor, style = MaterialTheme.typography.bodyMedium,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
-            if (detail != null) Text(detail, Modifier.layoutId("detail"), color = InkFaint, style = MaterialTheme.typography.bodySmall)
+            if (detail != null) Text(detail, Modifier.layoutId("detail"), color = InkFaint, style = detailStyle)
             if (variable != null) Text(
                 variable, Modifier.layoutId("variable"), color = InkFaint.copy(alpha = 0.8f),
                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),

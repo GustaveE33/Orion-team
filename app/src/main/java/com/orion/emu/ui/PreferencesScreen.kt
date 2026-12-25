@@ -350,9 +350,24 @@ fun PreferencesScreen(model: LibraryViewModel, host: Host) {
 
     if (choosingAccent) GlassDialog("Color", { choosingAccent = false }) {
         val dynamic = android.os.Build.VERSION.SDK_INT >= 31
+        val accents = OrionAccent.entries
+        fun chooseAccentOption(option: OrionAccent) {
+            followSystem = false
+            chooseFollowSystem(context, false)
+            accent = option
+            chooseAccent(context, option)
+            choosingAccent = false
+        }
+        SettingRow(
+            accents.first().title,
+            detail = accents.first().description,
+            onClick = { chooseAccentOption(accents.first()) },
+            trailing = { Tick(!followSystem && accent == accents.first()) },
+        )
         SettingRow(
             "Follow system colors",
             detail = if (dynamic) "Use the wallpaper's Material You colors instead" else "Needs Android 12 or newer",
+            detailStyle = MaterialTheme.typography.labelSmall,
             onClick = if (dynamic) ({
                 followSystem = true
                 chooseFollowSystem(context, true)
@@ -360,17 +375,11 @@ fun PreferencesScreen(model: LibraryViewModel, host: Host) {
             }) else null,
             trailing = { Tick(followSystem) },
         )
-        OrionAccent.entries.forEach { option ->
+        accents.drop(1).forEach { option ->
             SettingRow(
                 option.title,
                 detail = option.description,
-                onClick = {
-                    followSystem = false
-                    chooseFollowSystem(context, false)
-                    accent = option
-                    chooseAccent(context, option)
-                    choosingAccent = false
-                },
+                onClick = { chooseAccentOption(option) },
                 trailing = { Tick(!followSystem && accent == option) },
             )
         }
