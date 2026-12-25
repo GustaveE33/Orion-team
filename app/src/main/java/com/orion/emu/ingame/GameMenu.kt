@@ -59,6 +59,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameMillis
@@ -81,7 +82,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -123,7 +123,6 @@ import com.orion.emu.ui.Segmented
 import com.orion.emu.ui.SettingRow
 import com.orion.emu.ui.SettingsGroup
 import com.orion.emu.ui.Toggle
-import com.orion.emu.ui.controllerFocusRing
 import com.orion.emu.ui.pressable
 import com.orion.emu.winhandler.ProcessInfo
 import kotlinx.coroutines.delay
@@ -372,6 +371,7 @@ private fun Tile(
     source: MutableInteractionSource? = null, ring: Float = 0f, onClick: () -> Unit,
 ) {
     val focusSource = remember(source) { source ?: MutableInteractionSource() }
+    val focused by focusSource.collectIsFocusedAsState()
     Column(
         modifier.pressable(scale = 0.94f, source = focusSource, ring = Color.Transparent, onClick = onClick).padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -393,8 +393,12 @@ private fun Tile(
                     size = Size(size.width - line, size.height - line), style = Stroke(line, cap = StrokeCap.Round),
                 )
             }
+            if (focused) {
+                val line = 2.dp.toPx()
+                drawCircle(Amber, radius = (minOf(size.width, size.height) / 2f - line).coerceAtLeast(0f), style = Stroke(line))
+            }
         }
-        Box(face.controllerFocusRing(focusSource, CircleShape), contentAlignment = Alignment.Center) {
+        Box(face, contentAlignment = Alignment.Center) {
             Icon(icon, null, Modifier.size(22.dp), tint = if (danger && !on) Danger else Ink)
         }
         Spacer(Modifier.height(5.dp))
