@@ -102,6 +102,10 @@ fun PreferencesScreen(model: LibraryViewModel, host: Host) {
     var choosingLook by remember { mutableStateOf(false) }
     var accent by remember { mutableStateOf(savedAccent(context)) }
     var look by remember { mutableStateOf(savedLook(context)) }
+    var amoled by remember { mutableStateOf(savedAmoled(context)) }
+    var followSystem by remember { mutableStateOf(savedFollowSystem(context)) }
+    var fontScale by remember { mutableFloatStateOf(savedFontScale(context)) }
+    var uiScale by remember { mutableFloatStateOf(savedUiScale(context)) }
     var fontRevision by remember { mutableIntStateOf(0) }
     var removingFont by remember { mutableStateOf<String?>(null) }
     val fonts = remember(fontRevision, model.packageRevision) { MidiManager.getSoundFontDir(context).listFiles().orEmpty().map { it.name }.sorted() }
@@ -171,6 +175,33 @@ fun PreferencesScreen(model: LibraryViewModel, host: Host) {
                         listOf("Handheld", "Portrait"),
                         onChoice = { host.activity.requestedOrientation = UiMode.requestedOrientation(it) },
                     )
+                    SettingRow(
+                        "AMOLED black", icon = Icons.Monitor,
+                        detail = "True black backgrounds with very dark cards; best on AMOLED screens",
+                        onClick = { amoled = !amoled; chooseAmoled(context, amoled) },
+                        trailing = { Toggle(amoled) { amoled = it; chooseAmoled(context, it) } },
+                    )
+                    val dynamic = android.os.Build.VERSION.SDK_INT >= 31
+                    SettingRow(
+                        "Follow system colors", icon = Icons.Palette,
+                        detail = if (dynamic) "Take the wallpaper's Material You colors instead of the Color chosen above" else "Needs Android 12 or newer",
+                        onClick = if (dynamic) ({ followSystem = !followSystem; chooseFollowSystem(context, followSystem) }) else null,
+                        trailing = if (dynamic) ({ Toggle(followSystem) { followSystem = it; chooseFollowSystem(context, it) } }) else null,
+                    )
+                    Column(Modifier.padding(bottom = 6.dp)) {
+                        SettingRow("Text size", value = "${(fontScale * 100).roundToInt()} %", icon = Icons.Lines, detail = "Scales text in Orion's screens")
+                        GlassSlider(
+                            fontScale, { fontScale = it; previewFontScale(it) }, Modifier.padding(horizontal = 18.dp),
+                            range = FONT_SCALE_MIN..FONT_SCALE_MAX, onDone = { keepFontScale(context, fontScale) },
+                        )
+                    }
+                    Column(Modifier.padding(bottom = 6.dp)) {
+                        SettingRow("Interface size", value = "${(uiScale * 100).roundToInt()} %", icon = Icons.Shapes, detail = "Scales buttons, spacing and icons across Orion")
+                        GlassSlider(
+                            uiScale, { uiScale = it; previewUiScale(it) }, Modifier.padding(horizontal = 18.dp),
+                            range = UI_SCALE_MIN..UI_SCALE_MAX, onDone = { keepUiScale(context, uiScale) },
+                        )
+                    }
                 }
             }
             item {

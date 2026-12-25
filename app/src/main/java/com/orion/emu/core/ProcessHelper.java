@@ -17,7 +17,8 @@ import java.util.List;
 import java.util.concurrent.Executors;
 
 public abstract class ProcessHelper {
-    public static final boolean PRINT_DEBUG = true; // FIXME change to false
+    /** Verbose per-command logging to the console; left off in release builds. */
+    public static final boolean PRINT_DEBUG = false;
     private static final ArrayList<Callback<String>> debugCallbacks = new ArrayList<>();
     private static final byte SIGCONT = 18;
     private static final byte SIGSTOP = 19;
@@ -81,17 +82,17 @@ public abstract class ProcessHelper {
     }
 
     public static int exec(String command, String[] envp, File workingDir, Callback<Integer> terminationCallback) {
-        Log.d("ProcessHelper", "env: " + Arrays.toString(envp) + "\ncmd: " + command);
+        if (PRINT_DEBUG) Log.d("ProcessHelper", "env: " + Arrays.toString(envp) + "\ncmd: " + command);
 
         // Store env vars for future use
         EnvironmentManager.setEnvVars(envp);
 
         int pid = -1;
         try {
-            Log.d("ProcessHelper", "Splitting command: " + command);
+            if (PRINT_DEBUG) Log.d("ProcessHelper", "Splitting command: " + command);
             String[] splitCommand = splitCommand(command);
-            Log.d("ProcessHelper", "Split command result: " + Arrays.toString(splitCommand));
-            Log.d("ProcessHelper", "Starting process...");
+            if (PRINT_DEBUG) Log.d("ProcessHelper", "Split command result: " + Arrays.toString(splitCommand));
+            if (PRINT_DEBUG) Log.d("ProcessHelper", "Starting process...");
             ProcessBuilder pb = new ProcessBuilder(splitCommand);
             pb.directory(workingDir);
             pb.environment().putAll(EnvironmentManager.getEnvVars());
@@ -103,12 +104,12 @@ public abstract class ProcessHelper {
             java.lang.Process process = pb.start();
 
             // Accessing hidden field
-            Log.d("ProcessHelper", "Accessing hidden field to get PID");
+            if (PRINT_DEBUG) Log.d("ProcessHelper", "Accessing hidden field to get PID");
             Field pidField = process.getClass().getDeclaredField("pid");
             pidField.setAccessible(true);
             pid = pidField.getInt(process);
             pidField.setAccessible(false);
-            Log.d("ProcessHelper", "Process started with pid: " + pid);
+            if (PRINT_DEBUG) Log.d("ProcessHelper", "Process started with pid: " + pid);
 
             if (!debugCallbacks.isEmpty()) {
                 createDebugThread(process.getInputStream());

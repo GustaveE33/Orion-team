@@ -158,6 +158,7 @@ fun SettingsScreen(model: LibraryViewModel, host: Host, landscape: Boolean, padd
         item {
             SettingsGroup(null, Modifier.widthIn(max = 620.dp)) {
                 SettingRow("Orion settings", detail = "Playing, mouse, presets, sound and files", onClick = { model.open(Screen.Preferences) }, icon = Icons.Sliders)
+                SettingRow("Storage", detail = "Space on this phone, SD cards and USB drives", onClick = { model.open(Screen.Storage) }, icon = Icons.Disk)
             }
         }
         item {

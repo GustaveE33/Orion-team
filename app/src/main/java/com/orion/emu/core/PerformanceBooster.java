@@ -75,6 +75,7 @@ public class PerformanceBooster {
     private long lastSample;
     private long lastRecheck;
     private long recheckUntil;
+    private long lastReportNanos = 0;
     private boolean hintInUse;
     private boolean spinnerWanted;
     private boolean spinnerDecided;      // the warm-up judgement has been made
@@ -200,8 +201,15 @@ public class PerformanceBooster {
         }
 
         if (session != null && hintInUse) {
-            // "Late" by half a frame: the scheduler answers by raising the clocks of these threads.
-            session.reportActualWorkDuration(targetNanos + targetNanos / 2);
+            // The hint session keeps these threads' clocks raised while each report says their work took longer than
+            // the target. Report the time that really passed since the last tick, never less than a frame and a half:
+            // the phone that keeps up still asks for one more frame of headroom (the clocks stay high), and a phone
+            // that falls behind reports the true, longer time so the scheduler can answer with more.
+            long nowNanos = SystemClock.elapsedRealtimeNanos();
+            long elapsed = lastReportNanos == 0 ? targetNanos : nowNanos - lastReportNanos;
+            lastReportNanos = nowNanos;
+            long asked = Math.max(elapsed, targetNanos + targetNanos / 2);
+            session.reportActualWorkDuration(Math.min(asked, targetNanos * 3));
         }
     }
 
