@@ -93,6 +93,8 @@ sealed interface Screen {
     data object Updates : Screen
     /** What holds for Orion as a whole. */
     data object Preferences : Screen
+    /** Space on the phone and removable drives, and what Orion keeps there. */
+    data object Storage : Screen
     /** One touch layout. */
     data class Layout(val id: Int) : Screen
     /** What one controller does under a layout. */

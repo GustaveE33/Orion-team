@@ -16,11 +16,15 @@ import android.view.WindowInsets
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
 import androidx.preference.PreferenceManager
+import com.orion.emu.ui.Amber
+import com.orion.emu.ui.AmberLight
+import com.orion.emu.ui.ExpressiveCardSurface
+import com.orion.emu.ui.ExpressiveLook
 import com.orion.emu.ui.ORION_ACCENT_PREFERENCE
+import com.orion.emu.ui.ORION_AMOLED_PREFERENCE
+import com.orion.emu.ui.ORION_FOLLOW_SYSTEM_PREFERENCE
 import com.orion.emu.ui.ORION_LOOK_PREFERENCE
-import com.orion.emu.ui.OrionLook
-import com.orion.emu.ui.savedAccent
-import com.orion.emu.ui.savedLook
+import com.orion.emu.ui.reloadAppearance
 import com.orion.emu.widget.GlassPainter
 import java.text.DateFormat
 import java.util.Date
@@ -105,15 +109,26 @@ class PerformanceHud(context: Context) : View(context) {
     /** What frame generation is doing, while it is making frames: {state, multiplier, the game's frame rate, the frame rate shown, GPU ms}. */
     private var generating: FloatArray? = null
     private val accentPreferences = PreferenceManager.getDefaultSharedPreferences(context)
-    private var accent = savedAccent(context)
-    private var expressive = savedLook(context) == OrionLook.M3_EXPRESSIVE
+    private var primary = 0
+    private var light = 0
+    private var surface = 0
+    private var expressive = false
     private val appearanceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == ORION_ACCENT_PREFERENCE || key == ORION_LOOK_PREFERENCE) {
-            accent = savedAccent(context)
-            expressive = savedLook(context) == OrionLook.M3_EXPRESSIVE
-            glassKey = ""
-            invalidate()
+        if (key == ORION_ACCENT_PREFERENCE || key == ORION_LOOK_PREFERENCE ||
+            key == ORION_AMOLED_PREFERENCE || key == ORION_FOLLOW_SYSTEM_PREFERENCE) {
+            refreshAppearance()
         }
+    }
+
+    /** Reads the same effective palette as the library: the dynamic colors and AMOLED included. */
+    private fun refreshAppearance() {
+        reloadAppearance(context)
+        primary = Amber.toArgb()
+        light = AmberLight.toArgb()
+        surface = ExpressiveCardSurface.toArgb()
+        expressive = ExpressiveLook
+        glassKey = ""
+        invalidate()
     }
 
     // the phone's own numbers are read on a thread of their own: the GPU clock needs a short wait between two reads
@@ -145,6 +160,7 @@ class PerformanceHud(context: Context) : View(context) {
 
     init {
         visibility = GONE
+        refreshAppearance()
     }
 
     private fun schedule() {
@@ -203,8 +219,7 @@ class PerformanceHud(context: Context) : View(context) {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         accentPreferences.registerOnSharedPreferenceChangeListener(appearanceListener)
-        accent = savedAccent(context)
-        expressive = savedLook(context) == OrionLook.M3_EXPRESSIVE
+        refreshAppearance()
         schedule()
     }
 
@@ -241,15 +256,15 @@ class PerformanceHud(context: Context) : View(context) {
         val list = ArrayList<Entry>()
         if (shown(HudItem.API)) {
             val found = api
-            if (found != null) list.add(Entry("api", found.name, found.by, accent.primary.toArgb()))
-            else layers?.let { list.add(Entry("api", "API", it.direct3d, accent.primary.toArgb())) }
+            if (found != null) list.add(Entry("api", found.name, found.by, primary))
+            else layers?.let { list.add(Entry("api", "API", it.direct3d, primary)) }
         }
         if (shown(HudItem.UPSCALER)) scaling?.let { ask -> list.add(Entry("scale", "SCALE", scalingText(ask()), COOL)) }
         if (shown(HudItem.FRAMEGEN)) frameGen?.let { ask ->
             val v = ask()
             // the game's own frame rate, then the frame rate on the screen with the generated frames in it, and how many frames come of each game frame
             when (v[0].toInt()) {
-                2 -> list.add(Entry("fg", "FG", listOf(Cell(String.format(Locale.US, "%.1f×", v[1]), "0.0×"), Cell(String.format(Locale.US, "%.1f ms", v[4]), "00.0 ms")), accent.primary.toArgb(), live = true))
+                2 -> list.add(Entry("fg", "FG", listOf(Cell(String.format(Locale.US, "%.1f×", v[1]), "0.0×"), Cell(String.format(Locale.US, "%.1f ms", v[4]), "00.0 ms")), primary, live = true))
                 1 -> if (v[2] > 0) list.add(Entry("fg", "FG", String.format(Locale.US, "idle · %.0f", v[2]), SOFT))
                 3 -> list.add(Entry("fg", "FG", "unavailable", SOFT))
                 4 -> list.add(Entry("fg", "FG", "paused · heavy", SOFT))
@@ -316,7 +331,7 @@ class PerformanceHud(context: Context) : View(context) {
             // what the battery gives out cannot be read while it is being filled; say so rather than leave a gap
             if (shown(HudItem.POWER)) {
                 val watts = p.watts
-                if (watts != null) list.add(Entry("power", "PWR", listOf(Cell(String.format(Locale.US, "%.1f W", watts), "0.0 W")), accent.light.toArgb(), live = true))
+                if (watts != null) list.add(Entry("power", "PWR", listOf(Cell(String.format(Locale.US, "%.1f W", watts), "0.0 W")), light, live = true))
                 else if (p.charging) list.add(Entry("power", "PWR", "charging", SOFT))
             }
             if (shown(HudItem.BATTERY)) p.batteryPercent?.let { list.add(Entry("battery", "BAT", if (p.charging) "$it% +" else "$it%", INK)) }
@@ -405,11 +420,11 @@ class PerformanceHud(context: Context) : View(context) {
         if (backing <= 0f) return
         if (expressive) {
             edge.style = Paint.Style.FILL
-            edge.color = ColorUtils.blendARGB(0xFF191A20.toInt(), accent.primary.toArgb(), 0.12f + backing * 0.12f)
+            edge.color = ColorUtils.blendARGB(surface, primary, 0.12f + backing * 0.12f)
             canvas.drawRoundRect(box, radius, radius, edge)
             edge.style = Paint.Style.STROKE
             edge.strokeWidth = dp(1f)
-            edge.color = ColorUtils.setAlphaComponent(accent.light.toArgb(), 96)
+            edge.color = ColorUtils.setAlphaComponent(light, 96)
             canvas.drawRoundRect(box, radius, radius, edge)
             edge.style = Paint.Style.FILL
             return
@@ -477,7 +492,7 @@ class PerformanceHud(context: Context) : View(context) {
         val base = box.top + dp(20f)
         val x = box.left + dp(11f)
         // against its unit, so that a shorter number leaves its room before it
-        write(canvas, rate(), x + number - measure(rate(), dp(17f), bold), base, dp(17f), accent.primary.toArgb(), bold)
+        write(canvas, rate(), x + number - measure(rate(), dp(17f), bold), base, dp(17f), primary, bold)
         write(canvas, "FPS", x + number + dp(5f), base, dp(9f), SOFT, bold)
     }
 
@@ -493,7 +508,7 @@ class PerformanceHud(context: Context) : View(context) {
             val y = top + height - height * (times[i] / highest)
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
-        line.color = accent.primary.toArgb()
+        line.color = primary
         line.strokeWidth = dp(1.2f)
         canvas.drawPath(path, line)
     }
@@ -507,7 +522,7 @@ class PerformanceHud(context: Context) : View(context) {
         if (shown(HudItem.FPS)) {
             val number = rateWidth(dp(16f))
             parts.add(Part(number + dp(4f) + measure("FPS", dp(8.5f), bold)) { c, x, base ->
-                write(c, rate(), x + number - measure(rate(), dp(16f), bold), base, dp(16f), accent.primary.toArgb(), bold)
+                write(c, rate(), x + number - measure(rate(), dp(16f), bold), base, dp(16f), primary, bold)
                 write(c, "FPS", x + number + dp(4f), base, dp(8.5f), SOFT, bold)
             })
         }
@@ -587,7 +602,7 @@ class PerformanceHud(context: Context) : View(context) {
             var used = 0f
             if (shown(HudItem.FPS)) {
                 val number = rateWidth(dp(24f))
-                write(canvas, rate(), left + number - measure(rate(), dp(24f), bold), base, dp(24f), accent.primary.toArgb(), bold)
+                write(canvas, rate(), left + number - measure(rate(), dp(24f), bold), base, dp(24f), primary, bold)
                 used = number + dp(5f) + write(canvas, "FPS", left + number + dp(5f), base, dp(10f), SOFT, bold)
             }
             val aside = listOfNotNull(

@@ -30,6 +30,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
 import androidx.preference.PreferenceManager
+import com.orion.emu.ui.refreshDynamicPalette
 
 /** What the screens need from the activity. */
 interface Host {
@@ -117,6 +118,7 @@ class LibraryActivity : ComponentActivity(), Host {
         val window = if (BuildConfig.BUILD_TYPE != "release") intent.getStringExtra("orionWindow")?.split('x')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 } else null
         if (window != null) requestedOrientation = if (window[0] > window[1]) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
         if (BuildConfig.BUILD_TYPE != "release") model.padTo = intent.getIntExtra("orionManyGames", 0)
+        refreshDynamicPalette(this)
 
         setContent {
             OrionTheme {
@@ -127,6 +129,7 @@ class LibraryActivity : ComponentActivity(), Host {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        refreshDynamicPalette(this)
         SystemBars.follow(window, newConfig.orientation)
     }
 
@@ -178,6 +181,8 @@ class LibraryActivity : ComponentActivity(), Host {
     override fun onResume() {
         super.onResume()
         lookAtPermissions()
+        // a changed wallpaper re-reads the dynamic palette even if the activity was never stopped
+        refreshDynamicPalette(this)
         // the system files are unpacked the first time, and again when an update of Orion brings new ones
         model.ensureSystem()
         model.storageChanged()
