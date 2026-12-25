@@ -192,14 +192,28 @@ fun PreferencesScreen(model: LibraryViewModel, host: Host) {
                         },
                     )
                     Column(Modifier.padding(bottom = 6.dp)) {
-                        SettingRow("Text size", value = "${(fontScale * 100).roundToInt()} %", icon = Icons.Lines, detail = "Scales text in Orion's screens")
+                        SettingRow(
+                            "Text size", value = "${(fontScale * 100).roundToInt()} %",
+                            detail = "Scales text in Orion's screens",
+                            icon = Icons.Lines,
+                            trailing = if (fontScale != 1f) ({
+                                RoundButton(Icons.Undo, "Reset text size to 100 %", size = 30.dp) { fontScale = 1f; keepFontScale(context, 1f) }
+                            }) else null,
+                        )
                         GlassSlider(
                             fontScale, { fontScale = it; previewFontScale(it) }, Modifier.padding(horizontal = 18.dp),
                             range = FONT_SCALE_MIN..FONT_SCALE_MAX, onDone = { keepFontScale(context, fontScale) },
                         )
                     }
                     Column(Modifier.padding(bottom = 6.dp)) {
-                        SettingRow("Interface size", value = "${(uiScale * 100).roundToInt()} %", icon = Icons.Shapes, detail = "Scales buttons, spacing and icons across Orion")
+                        SettingRow(
+                            "Interface size", value = "${(uiScale * 100).roundToInt()} %",
+                            detail = "Scales buttons, spacing and icons across Orion",
+                            icon = Icons.Shapes,
+                            trailing = if (uiScale != 1f) ({
+                                RoundButton(Icons.Undo, "Reset interface size to 100 %", size = 30.dp) { uiScale = 1f; keepUiScale(context, 1f) }
+                            }) else null,
+                        )
                         GlassSlider(
                             uiScale, { uiScale = it; previewUiScale(it) }, Modifier.padding(horizontal = 18.dp),
                             range = UI_SCALE_MIN..UI_SCALE_MAX, onDone = { keepUiScale(context, uiScale) },
@@ -338,10 +352,14 @@ fun PreferencesScreen(model: LibraryViewModel, host: Host) {
         val dynamic = android.os.Build.VERSION.SDK_INT >= 31
         SettingRow(
             "Follow system colors",
-            detail = if (dynamic) "Take the wallpaper's Material You colors instead of one below" else "Needs Android 12 or newer",
+            detail = if (dynamic) "Use the wallpaper's Material You colors instead" else "Needs Android 12 or newer",
             icon = Icons.Palette,
-            onClick = if (dynamic) ({ followSystem = !followSystem; chooseFollowSystem(context, followSystem) }) else null,
-            trailing = if (dynamic) ({ Toggle(followSystem) { followSystem = it; chooseFollowSystem(context, it) } }) else null,
+            onClick = if (dynamic) ({
+                followSystem = true
+                chooseFollowSystem(context, true)
+                choosingAccent = false
+            }) else null,
+            trailing = { Tick(followSystem) },
         )
         OrionAccent.entries.forEach { option ->
             SettingRow(
