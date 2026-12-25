@@ -29,6 +29,10 @@ object DeviceScreen {
         return "${(lines * shape).toInt() and 1.inv()}x$lines"
     }
 
+    /** Lower panel-shaped resolutions (540p, 600p) that automatically engage Snapdragon GSR 1 upscaling. */
+    fun performanceSizes(panel: Pair<Int, Int>): List<String> =
+        listOf(540, 600).filter { it < panel.second }.map { fitting(panel, it) }.distinct()
+
     /** 720, 900 and the panel's own height, as far as the panel reaches, smallest first. */
     fun sizes(panel: Pair<Int, Int>): List<String> =
         listOf(720, 900, panel.second).filter { it <= panel.second }.map { fitting(panel, it) }.distinct()

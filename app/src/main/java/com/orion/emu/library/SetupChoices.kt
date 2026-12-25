@@ -7,6 +7,7 @@ import com.orion.emu.contents.AdrenotoolsManager
 import com.orion.emu.contents.BundledTurnip
 import com.orion.emu.contents.ContentProfile.ContentType
 import com.orion.emu.contents.ContentsManager
+import com.orion.emu.core.CpuTopology
 import com.orion.emu.core.DefaultVersion
 import com.orion.emu.core.FileUtils
 import com.orion.emu.core.GPUInformation
@@ -17,7 +18,6 @@ import com.orion.emu.fexcore.FEXCorePresetManager
 import com.orion.emu.inputcontrols.InputControlsManager
 import com.orion.emu.midi.MidiManager
 import org.json.JSONArray
-import java.io.File
 
 /** A value that can be stored, with the words it is shown in. */
 data class Choice(val value: String, val label: String)
@@ -104,9 +104,12 @@ class SetupChoices(context: Context, val arm64ec: Boolean) {
 
     val processors: Int = Runtime.getRuntime().availableProcessors()
 
+    private val coreFreqsKhz: List<Long?> = CpuTopology.coreFreqsKhz(processors)
+
     /** The processor cores of the phone with their top speed in GHz, where the phone tells. */
-    val coreSpeeds: List<String?> = List(processors) { core ->
-        runCatching { File("/sys/devices/system/cpu/cpu$core/cpufreq/cpuinfo_max_freq").readText().trim().toLong() }
-            .getOrNull()?.let { "%.1f".format(it / 1_000_000.0) }
-    }
+    val coreSpeeds: List<String?> = coreFreqsKhz.map { freq -> freq?.let { "%.1f".format(it / 1_000_000.0) } }
+
+    val performanceCpuList: String = CpuTopology.format(CpuTopology.performanceCores(processors, coreFreqsKhz))
+
+    val allCpuList: String = CpuTopology.format((0 until processors).toList())
 }

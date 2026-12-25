@@ -3,6 +3,7 @@ package com.orion.emu.container;
 import android.os.Environment;
 
 import com.orion.emu.box64.Box64Preset;
+import com.orion.emu.core.CpuTopology;
 import com.orion.emu.core.DefaultVersion;
 import com.orion.emu.core.EnvVars;
 import com.orion.emu.core.FileUtils;
@@ -24,7 +25,7 @@ public class Container {
         BUTTON_A, BUTTON_B, BUTTON_X, BUTTON_Y, BUTTON_GRIP, BUTTON_TRIGGER,
         THUMBSTICK_UP, THUMBSTICK_DOWN, THUMBSTICK_LEFT, THUMBSTICK_RIGHT
     }
-    public static final String DEFAULT_ENV_VARS = "WRAPPER_MAX_IMAGE_COUNT=0 ZINK_DESCRIPTORS=lazy ZINK_DEBUG=compact MESA_SHADER_CACHE_DISABLE=false MESA_SHADER_CACHE_MAX_SIZE=512MB mesa_glthread=true TU_DEBUG=noconform,sysmem";
+    public static final String DEFAULT_ENV_VARS = "WRAPPER_MAX_IMAGE_COUNT=0 ZINK_DESCRIPTORS=lazy ZINK_DEBUG=compact MESA_SHADER_CACHE_DISABLE=false MESA_SHADER_CACHE_MAX_SIZE=1GB mesa_glthread=true TU_DEBUG=noconform";
     public static final String DEFAULT_SCREEN_SIZE = "1280x720"; // "auto" takes the shape of the phone, see DeviceScreen
     public static final String DEFAULT_GRAPHICS_DRIVER = "wrapper";
     public static final String DEFAULT_AUDIO_DRIVER = "directaudio";   // PulseAudio when the Wine layer cannot use it
@@ -548,17 +549,11 @@ public class Container {
     }
     
     public static String getFallbackCPUList() {
-        String cpuList = "";
-        int numProcessors = Runtime.getRuntime().availableProcessors();
-        for (int i = 0; i < numProcessors; i++) cpuList += (!cpuList.isEmpty() ? "," : "")+i;
-        return cpuList;
+        return CpuTopology.defaultCpuList();
     }
 
     public static String getFallbackCPUListWoW64() {
-        String cpuList = "";
-        int numProcessors = Runtime.getRuntime().availableProcessors();
-        for (int i = numProcessors / 2; i < numProcessors; i++) cpuList += (!cpuList.isEmpty() ? "," : "")+i;
-        return cpuList;
+        return CpuTopology.defaultWow64CpuList();
     }
 
     // Check if a specific environment variable exists
