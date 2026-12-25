@@ -8,11 +8,12 @@ import java.io.File
  */
 object WineSync {
     const val KEY = "syncMode"
+    const val AUTO = "auto"
     const val ESYNC = "esync"
     const val NTSYNC = "ntsync"
     const val FSYNC = "fsync"
     const val WINESERVER = "wineserver"
-    const val DEFAULT = ESYNC
+    const val DEFAULT = AUTO
 
     private val SYNC_VARS = setOf(
         "WINEESYNC",
@@ -26,11 +27,20 @@ object WineSync {
 
     @JvmStatic
     fun normalize(value: String?): String = when (value?.trim()?.lowercase()) {
+        AUTO -> AUTO
         NTSYNC -> NTSYNC
         FSYNC -> FSYNC
         WINESERVER -> WINESERVER
         ESYNC -> ESYNC
         else -> DEFAULT
+    }
+
+    /** Resolves `auto` to `ntsync` when supported by the kernel, otherwise `esync`. */
+    @JvmStatic
+    @JvmOverloads
+    fun effectiveMode(mode: String?, ntsyncSupported: Boolean = ntsyncAvailable()): String {
+        val normalized = normalize(mode)
+        return if (normalized == AUTO) (if (ntsyncSupported) NTSYNC else ESYNC) else normalized
     }
 
     /** Reads legacy sync environment variables into a sync mode, or null if none are present. */
@@ -85,8 +95,12 @@ object WineSync {
 
     /** Applies the chosen sync mode's variables to [env], clearing conflicting sync flags. */
     @JvmStatic
-    fun apply(env: EnvVars, mode: String?) {
-        when (normalize(mode)) {
+    fun apply(env: EnvVars, mode: String?) = apply(env, mode, ntsyncAvailable())
+
+    /** Applies [mode] using [ntsyncSupported] when resolving [AUTO]. */
+    @JvmStatic
+    fun apply(env: EnvVars, mode: String?, ntsyncSupported: Boolean) {
+        when (effectiveMode(mode, ntsyncSupported)) {
             NTSYNC -> {
                 env.put("WINEESYNC", "0")
                 env.put("WINEFSYNC", "0")

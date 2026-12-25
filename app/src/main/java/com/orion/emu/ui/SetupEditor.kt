@@ -163,6 +163,19 @@ fun SetupEditor.Cores(title: String, option: Option, detail: String? = null, ico
     SettingRow(title, detail = detail, value = if (now.size >= choices.processors) "All" else "${now.size} of ${choices.processors}", own = own(option), icon = icon, onClick = {
         dialog = {
             GlassDialog(title, ::close, actions = { ButtonRow { AccentButton("Done", onClick = ::close) } }) {
+                if (choices.performanceCpuList.isNotEmpty() && choices.performanceCpuList != choices.allCpuList) {
+                    FlowRow(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val perfSelected = now.joinToString(",") == choices.performanceCpuList
+                        val allSelected = now.size >= choices.processors
+                        GlassButton("Performance cores", icon = if (perfSelected) Icons.Check else Icons.Bolt, tint = if (perfSelected) Amber else InkSoft) {
+                            set(option, choices.performanceCpuList)
+                        }
+                        GlassButton("All cores", icon = if (allSelected) Icons.Check else null, tint = if (allSelected) Amber else InkSoft) {
+                            set(option, choices.allCpuList)
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
                 FlowRow(Modifier.padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     repeat(choices.processors) { core ->
                         val on = core in chosen()

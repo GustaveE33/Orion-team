@@ -485,11 +485,12 @@ private fun SetupEditor.GeneralSection(model: LibraryViewModel, host: Host) {
 private fun SetupEditor.DisplaySection(model: LibraryViewModel) {
     val context = LocalContext.current
     val panel = remember { DeviceScreen.panel(context) }
+    val perfSizes = remember { DeviceScreen.performanceSizes(panel) }
     val fitting = remember { DeviceScreen.sizes(panel) }
     var customOpen by remember { mutableStateOf(false) }
     val saved = this[O.screen]
-    val sizes = remember(saved) {
-        (listOf(Container.DEFAULT_SCREEN_SIZE) + fitting + listOf("640x360", "800x600", "854x480", "960x544", "1024x768", "1280x800", "1600x900", "1920x1080") + listOf(saved))
+    val sizes = remember(saved, perfSizes, fitting) {
+        (listOf(Container.DEFAULT_SCREEN_SIZE) + perfSizes + fitting + listOf("640x360", "800x600", "854x480", "960x544", "1024x768", "1280x800", "1600x900", "1920x1080") + listOf(saved))
             .filter { Regex("\\d{3,4}x\\d{3,4}").matches(it) }
             .distinct().map { Choice(it, resolutionText(it)) } + Choice(SIZE_CUSTOM_VALUE, "Custom")
     }
@@ -497,7 +498,8 @@ private fun SetupEditor.DisplaySection(model: LibraryViewModel) {
         Pick(
             "Resolution", O.screen, sizes,
             detail = "The size of the screen Wine shows the game",
-            notes = fitting.associateWith { "Fills this screen" } +
+            notes = perfSizes.associateWith { "Performance · fills this screen with GSR 1 upscaling" } +
+                fitting.associateWith { "Fills this screen" } +
                 (Container.DEFAULT_SCREEN_SIZE to "The default") +
                 (SIZE_CUSTOM_VALUE to "Type your own width and height"),
             label = ::resolutionText,
@@ -516,14 +518,21 @@ private fun SetupEditor.DisplaySection(model: LibraryViewModel) {
         Switch("Software display", O.software, "Shared memory instead of DRI3; for a picture that stays black or broken", icon = Icons.Cpu)
     }
     SettingsGroup("Sync") {
+        val ntsyncReady = com.orion.emu.core.WineSync.ntsyncAvailable()
+        val autoNote = if (ntsyncReady) {
+            "Uses NT sync on this kernel, falling back to Esync when unavailable"
+        } else {
+            "Uses Esync (NT sync unavailable on this kernel)"
+        }
         val ntsyncNote = when {
-            com.orion.emu.core.WineSync.ntsyncAvailable() -> "Closest to Windows; this phone's kernel offers /dev/ntsync"
+            ntsyncReady -> "Closest to Windows; this phone's kernel offers /dev/ntsync"
             com.orion.emu.core.WineSync.ntsyncExists() -> "This phone's kernel has /dev/ntsync but does not let apps use it"
             else -> "Needs /dev/ntsync, which this phone's kernel does not have"
         }
         Pick(
             "Thread synchronisation", O.syncMode,
             values(
+                com.orion.emu.core.WineSync.AUTO to "Automatic",
                 com.orion.emu.core.WineSync.ESYNC to "Esync",
                 com.orion.emu.core.WineSync.NTSYNC to "NT sync",
                 com.orion.emu.core.WineSync.FSYNC to "Fsync",
@@ -531,7 +540,8 @@ private fun SetupEditor.DisplaySection(model: LibraryViewModel) {
             ),
             detail = "How Wine waits between threads; replaces the old sync variables",
             notes = mapOf(
-                com.orion.emu.core.WineSync.ESYNC to "Eventfd synchronisation (recommended default)",
+                com.orion.emu.core.WineSync.AUTO to autoNote,
+                com.orion.emu.core.WineSync.ESYNC to "Eventfd synchronisation",
                 com.orion.emu.core.WineSync.NTSYNC to ntsyncNote,
                 com.orion.emu.core.WineSync.FSYNC to "Futex wait; Android usually blocks this in the kernel",
                 com.orion.emu.core.WineSync.WINESERVER to "Classic server sync; slowest, highest compatibility",
@@ -807,8 +817,19 @@ private fun SetupEditor.ProcessorSection() {
         if (this@ProcessorSection[O.ramBoosterEnabled] == "1") {
             Pick(
                 "Booster profile", O.ramBoosterProfile,
-                values("smart" to "Smart Auto", "low" to "Low", "medium" to "Medium", "high" to "High", "aggressive" to "Aggressive", "max" to "Max"),
-                notes = mapOf("smart" to "Recommended"),
+                values(
+                    "smart" to "Smart Auto",
+                    "prelaunch" to "Pre-launch only",
+                    "low" to "Low",
+                    "medium" to "Medium",
+                    "high" to "High",
+                    "aggressive" to "Aggressive",
+                    "max" to "Max",
+                ),
+                notes = mapOf(
+                    "smart" to "Recommended",
+                    "prelaunch" to "Trims background RAM once at launch; zero mid-game overhead",
+                ),
                 icon = Icons.Gauge,
             )
             Switch("Show RAM Booster notifications", O.ramBoosterToast, "Show toast alerts while boosting", icon = Icons.Bell)
