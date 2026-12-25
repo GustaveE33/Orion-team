@@ -105,7 +105,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.drawOutline
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -410,6 +410,7 @@ private fun sunk(source: MutableInteractionSource): Boolean {
 private const val REST_MS = 90L
 
 /** Sinks a little under the finger and springs back; ringed in the accent color while a gamepad or keyboard is on it. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun Modifier.pressable(
     enabled: Boolean = true, scale: Float = 0.965f, role: Role = Role.Button,
     /** Given by one who wants to watch the presses too. */
