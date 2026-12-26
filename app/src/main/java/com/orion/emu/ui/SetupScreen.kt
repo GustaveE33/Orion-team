@@ -555,13 +555,15 @@ private fun SetupEditor.DisplaySection(model: LibraryViewModel) {
 private fun SetupEditor.Direct3DSection(model: LibraryViewModel) {
     val wrapper = this[O.wrapper]
     val dxml = wrapper == Setup.DXML
+    val mld3d = wrapper == Setup.MLD3D
     val dxvk = wrapper.contains("dxvk")
     val otherWrapper = VulkanWrappers.byId(this[O.vkWrapper]).id != VulkanWrappers.ORION
     SettingsGroup("Translation") {
         Pick(
-            "Direct3D", O.wrapper, values("dxvk+vkd3d" to "DXVK + VKD3D", Setup.DXML to "DXML", "wined3d" to "WineD3D"),
+            "Direct3D", O.wrapper, values("dxvk+vkd3d" to "DXVK + VKD3D", Setup.MLD3D to "MLD3D", Setup.DXML to "DXML", "wined3d" to "WineD3D"),
             notes = mapOf(
                 "dxvk+vkd3d" to "Direct3D 8 to 12",
+                Setup.MLD3D to "Mali Direct3D 12",
                 Setup.DXML to if (otherWrapper) "Needs Orion's wrapper; change it under Driver" else "Early experimental (Direct3D 8–11, Mali only)",
                 "wined3d" to "Wine's own; for very old games",
             ),
@@ -628,13 +630,16 @@ private fun SetupEditor.Direct3DSection(model: LibraryViewModel) {
             )
         }
     }
+    if (mld3d) SettingsGroup("Direct3D 12") {
+        SettingRow("MLD3D", detail = "MaliBridge's Direct3D 12 translator", icon = Icons.Cube)
+    }
     if (dxml || dxvk) SettingsGroup("DirectDraw") {
         Pick(
             "DirectDraw", O.ddraw, values("none" to "Wine's own", "cnc-ddraw" to "cnc-ddraw", "dd7to9" to "Dd7To9") + this@Direct3DSection.choices.d7vk,
             detail = "For games from before Direct3D 8",
             icon = Icons.Shapes,
         )
-    } else SettingsGroup("WineD3D") {
+    } else if (!mld3d) SettingsGroup("WineD3D") {
         Pick("Draws with", O.renderer, values("gl" to "OpenGL", "vulkan" to "Vulkan", "gdi" to "The processor"), icon = Icons.Palette)
         Switch("Separate drawing thread", O.csmt, on = "3", off = "0", icon = Icons.Fork)
         Switch("Strict shader arithmetic", O.strictMath, icon = Icons.Sum)
