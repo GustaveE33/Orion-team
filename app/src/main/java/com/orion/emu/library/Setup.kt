@@ -136,7 +136,6 @@ data class Setup(
 
     companion object {
         const val DXML = "dxml"
-        const val MLD3D = "mld3d"
         const val SYSTEM_DRIVER = "System"
         const val DXVK_FOR_VKD3D = "2.3.1"
 

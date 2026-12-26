@@ -84,7 +84,6 @@ import com.orion.emu.library.ContainerChoice
 import com.orion.emu.library.Game
 import com.orion.emu.library.GameSettings
 import com.orion.emu.library.VulkanWrappers
-import com.orion.emu.library.Setup
 import com.orion.emu.library.LibraryStore
 import com.orion.emu.library.VideoLink
 import kotlinx.coroutines.Dispatchers
@@ -690,7 +689,7 @@ private fun Sheets(model: LibraryViewModel, host: Host, game: Game, settings: Ga
         }
         Sheet.WRAPPER -> ChoiceDialog(
             "Direct3D",
-            listOf("dxvk+vkd3d" to "DXVK + VKD3D", Setup.MLD3D to "MLD3D (Mali Direct3D 12)", "dxml" to "DXML (Experimental, Mali DX9–11)", "wined3d" to "WineD3D"),
+            listOf("dxvk+vkd3d" to "DXVK + VKD3D", "dxml" to "DXML (Experimental, Mali DX9–11)", "wined3d" to "WineD3D"),
             settings?.wrapper, close,
         ) { picked ->
             if (picked == "dxml" && settings?.vulkanWrapper != VulkanWrappers.ORION && settings?.wrapper != "dxml") onSheet(Sheet.DXML_NEEDS_ORION)

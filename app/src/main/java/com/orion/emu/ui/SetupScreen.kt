@@ -555,15 +555,13 @@ private fun SetupEditor.DisplaySection(model: LibraryViewModel) {
 private fun SetupEditor.Direct3DSection(model: LibraryViewModel) {
     val wrapper = this[O.wrapper]
     val dxml = wrapper == Setup.DXML
-    val mld3d = wrapper == Setup.MLD3D
     val dxvk = wrapper.contains("dxvk")
     val otherWrapper = VulkanWrappers.byId(this[O.vkWrapper]).id != VulkanWrappers.ORION
     SettingsGroup("Translation") {
         Pick(
-            "Direct3D", O.wrapper, values("dxvk+vkd3d" to "DXVK + VKD3D", Setup.MLD3D to "MLD3D", Setup.DXML to "DXML", "wined3d" to "WineD3D"),
+            "Direct3D", O.wrapper, values("dxvk+vkd3d" to "DXVK + VKD3D", Setup.DXML to "DXML", "wined3d" to "WineD3D"),
             notes = mapOf(
                 "dxvk+vkd3d" to "Direct3D 8 to 12",
-                Setup.MLD3D to "Mali Direct3D 12",
                 Setup.DXML to if (otherWrapper) "Needs Orion's wrapper; change it under Driver" else "Early experimental (Direct3D 8–11, Mali only)",
                 "wined3d" to "Wine's own; for very old games",
             ),
@@ -623,15 +621,15 @@ private fun SetupEditor.Direct3DSection(model: LibraryViewModel) {
             }, icon = Icons.Eye)
         }
         SettingsGroup("Direct3D 12") {
-            Pick("VKD3D-Proton", O.vkd3d, choices.vkd3d, notes = mapOf("None" to "Wine's own Direct3D 12 stays"), mark = Mark.VKD3D)
+            Pick("VKD3D version", O.vkd3d, choices.vkd3d, notes = mapOf(
+                "None" to "Wine's own Direct3D 12 stays",
+                "mld3d" to "MLD3D, a VKD3D-Proton fork for Mali",
+            ), mark = Mark.VKD3D)
             if (this@Direct3DSection[O.vkd3d] != "None") Pick(
                 "Feature level", O.vkd3dLevel, listOf("12_2", "12_1", "12_0", "11_1", "11_0", "10_1", "10_0", "9_3").map { Choice(it, it.replace('_', '.')) },
                 icon = Icons.Levels,
             )
         }
-    }
-    if (mld3d) SettingsGroup("Direct3D 12") {
-        SettingRow("MLD3D", detail = "MaliBridge's Direct3D 12 translator", icon = Icons.Cube)
     }
     if (dxml || dxvk) SettingsGroup("DirectDraw") {
         Pick(
@@ -639,7 +637,7 @@ private fun SetupEditor.Direct3DSection(model: LibraryViewModel) {
             detail = "For games from before Direct3D 8",
             icon = Icons.Shapes,
         )
-    } else if (!mld3d) SettingsGroup("WineD3D") {
+    } else SettingsGroup("WineD3D") {
         Pick("Draws with", O.renderer, values("gl" to "OpenGL", "vulkan" to "Vulkan", "gdi" to "The processor"), icon = Icons.Palette)
         Switch("Separate drawing thread", O.csmt, on = "3", off = "0", icon = Icons.Fork)
         Switch("Strict shader arithmetic", O.strictMath, icon = Icons.Sum)

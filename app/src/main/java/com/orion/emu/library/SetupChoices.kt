@@ -45,7 +45,8 @@ class SetupChoices(context: Context, val arm64ec: Boolean) {
         app, bundled(R.array.dxvk_version_entries).filter { arm64ec || !it.contains("arm64ec") }, { OptionalPacks.dxvk(it) },
     ) + plain(installed(ContentType.CONTENT_TYPE_DXVK).filter { arm64ec || !it.contains("arm64ec") })
 
-    val vkd3d: List<Choice> = (OptionalPacks.offer(app, bundled(R.array.vkd3d_version_entries), { if (it == "None") null else OptionalPacks.vkd3d(it) }) +
+    val vkd3d: List<Choice> = (OptionalPacks.offer(app, bundled(R.array.vkd3d_version_entries), { if (it == "None") null else OptionalPacks.vkd3d(it) })
+        .map { if (it.value == "mld3d") Choice(it.value, it.label.replaceFirst("mld3d", "MLD3D")) else it } +
         contents.getProfiles(ContentType.CONTENT_TYPE_VKD3D).orEmpty().map { "${it.verName}-${it.verCode}".let { name -> Choice(name, name) } })
         .distinctBy { it.value }.map { if (it.value == "None") Choice("None", "Off") else it }
 
