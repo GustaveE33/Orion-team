@@ -183,6 +183,9 @@ object SystemSetup {
         return Updated(done, 0)
     }
 
+    @Volatile
+    private var silentCancel = false
+
     /** Starts, or goes on; false while it is already at work. [again] is a reinstall that the player asked for. */
     @Synchronized
     fun start(context: Context, again: Boolean = false): Boolean {
@@ -193,7 +196,7 @@ object SystemSetup {
             try {
                 run(app, again, coroutineContext[Job])
             } catch (e: CancellationException) {
-                fail(app, "Stopped. Open Orion again to go on.")
+                if (!silentCancel) fail(app, "Stopped. Open Orion again to go on.")
                 throw e
             } catch (e: IOException) {
                 Log.e(TAG, "Could not get the system files", e)
@@ -208,6 +211,22 @@ object SystemSetup {
 
     fun cancel() {
         work?.cancel()
+    }
+
+    /** Stops any paused consent wait cleanly after importing a backup and checks setup state from scratch. */
+    suspend fun recheck(context: Context) {
+        val prev = synchronized(this) {
+            silentCancel = true
+            consent?.cancel()
+            consent = null
+            work?.also { it.cancel() }
+        }
+        runCatching { prev?.join() }
+        synchronized(this) {
+            silentCancel = false
+            current.value = null
+        }
+        start(context, again = false)
     }
 
     /** The player agreed to the download. */
@@ -243,7 +262,7 @@ object SystemSetup {
             throw IOException("The system files that are online are not for this version of Orion. Update Orion, then try again")
         }
 
-        val missing = missing(app, manifest, installed = !needInstall)
+        val missing = missing(app, manifest, installed = !needInstall, olderIsFine = !needInstall)
         val total = missing.sumOf { it.asset.size }
         val room = missing.sumOf { it.asset.unpacked } + total
         if (room > folder(app).apply { mkdirs() }.usableSpace) {

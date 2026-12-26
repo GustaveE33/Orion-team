@@ -130,16 +130,19 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     var notificationsAllowed by mutableStateOf(true)
     /** A game asked for from outside, started as soon as the library is there. */
     var pendingPlay by mutableStateOf<String?>(null)
+    private var importedSetup = false
+    private var importingSetup = false
 
     private suspend fun followSetup() {
         SystemSetup.state.collect { setup ->
             if (setup == null) return@collect
+            if (importingSetup) return@collect
             // Every start begins by checking. With the system already in place that check is not worth a full screen: it shows only if
             // the check finds something to fetch or install (then the stage changes), or when the player asked for a reinstall.
-            if (setup.stage == SetupState.Stage.CHECKING && !setup.reinstall && install == null &&
+            if (setup.stage == SetupState.Stage.CHECKING && !setup.reinstall && !importedSetup && install == null &&
                 withContext(Dispatchers.IO) { library.systemReady() }) return@collect
             val shown = Install(
-                setup.first, running = setup.running, failed = setup.stage == SetupState.Stage.FAILED, percent = setup.percent,
+                setup.first || importedSetup, running = setup.running, failed = setup.stage == SetupState.Stage.FAILED, percent = setup.percent,
                 label = setup.label, problem = setup.problem, asking = setup.stage == SetupState.Stage.ASKING,
                 askMobile = setup.askMobile, bytes = setup.bytes, installing = setup.stage == SetupState.Stage.INSTALLING,
             )
@@ -147,12 +150,14 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 install = shown
                 return@collect
             }
+            val fromImport = importedSetup
+            importedSetup = false
             SystemSetup.consume(getApplication())
             // whether a Wine is still to be chosen is known before the screen changes, so it changes once
             val noWine = withContext(Dispatchers.IO) { !library.hasWine() }
-            if (setup.first) wineMissing = noWine
+            if (setup.first || fromImport) wineMissing = noWine
             install = when {
-                setup.first -> shown.copy(running = false, percent = 100)
+                setup.first || fromImport -> shown.copy(first = true, running = false, percent = 100)
                 setup.quiet && noWine && !library.winePromptDismissed -> {
                     wineMissing = true
                     Install(first = true, running = false, percent = 100)
@@ -165,8 +170,98 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /** Restores exported packages, system files, containers, logins, saves and all settings, then lets SystemSetup verify what is ready. */
+    fun importSetup(
+        entry: com.orion.emu.library.SetupBundle.BackupEntry? = null,
+        selectedItems: Set<String>? = null,
+        onError: (String) -> Unit,
+    ) {
+        if (importingSetup) return
+        val app = getApplication<Application>()
+        importingSetup = true
+        install = Install(first = true, running = true, installing = true, label = "Restoring saved setup…", percent = 5)
+        viewModelScope.launch {
+            try {
+                val res = withContext(Dispatchers.IO) {
+                    runCatching {
+                        if (entry != null) {
+                            com.orion.emu.library.SetupBundle.importBackup(app, entry, library, categories = null, selectedItems = selectedItems) { pct, status ->
+                                viewModelScope.launch(Dispatchers.Main) {
+                                    if (importingSetup) {
+                                        install = Install(first = true, running = true, installing = true, label = status, percent = pct.coerceIn(0, 99))
+                                    }
+                                }
+                            }
+                        } else {
+                            com.orion.emu.library.SetupBundle.importAll(app, library, categories = null, selectedItems = selectedItems) { pct, status ->
+                                viewModelScope.launch(Dispatchers.Main) {
+                                    if (importingSetup) {
+                                        install = Install(first = true, running = true, installing = true, label = status, percent = pct.coerceIn(0, 99))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                res.onSuccess { result ->
+                    applyRestoredState(refreshStores = false)
+                    com.orion.emu.library.SetupBundle.clearPickedCache(app)
+                    importedSetup = result.systemRestored || withContext(Dispatchers.IO) { library.systemReady() }
+                    importingSetup = false
+                    SystemSetup.recheck(app)
+                }.onFailure { err ->
+                    com.orion.emu.library.SetupBundle.clearPickedCache(app)
+                    importingSetup = false
+                    importedSetup = false
+                    val s = SystemSetup.state.value
+                    install = if (s != null) {
+                        Install(
+                            s.first, running = s.running, failed = s.stage == SetupState.Stage.FAILED, percent = s.percent,
+                            label = s.label, problem = s.problem, asking = s.stage == SetupState.Stage.ASKING,
+                            askMobile = s.askMobile, bytes = s.bytes, installing = s.stage == SetupState.Stage.INSTALLING,
+                        )
+                    } else null
+                    onError(err.message ?: "Import failed")
+                }
+            } catch (e: CancellationException) {
+                com.orion.emu.library.SetupBundle.clearPickedCache(app)
+                importingSetup = false
+                importedSetup = false
+                throw e
+            }
+        }
+    }
+
+    /** Reloads in-memory settings, appearance, language, and library state after an in-app or first-start restore. */
+    fun applyRestoredState(refreshStores: Boolean = true) {
+        val app = getApplication<Application>()
+        com.orion.emu.i18n.Tr.init(app)
+        initializeAccent(app)
+        initializeLook(app)
+        com.orion.emu.library.Downloader.load(app)
+        reloadRestoredPreferences()
+        if (refreshStores) {
+            refresh()
+            refreshStores(force = true)
+        }
+    }
+
+    private fun reloadRestoredPreferences() {
+        val app = getApplication<Application>()
+        autoUpdate = SystemSetup.automatic(app)
+        snowfall = library.snowfall
+        wide = library.wideCards
+        show = library.viewShow
+        sort = library.viewSort
+        tag = library.viewTag
+        installedFirst = library.installedFirst
+        collections = library.collections.all()
+        collection = library.viewCollection?.takeIf { id -> collections.any { it.id == id } }
+    }
+
     /** Looks whether the system is whole, and gets it in place if it is not. */
     fun ensureSystem() {
+        if (importingSetup) return
         viewModelScope.launch {
             val (ready, noWine) = withContext(Dispatchers.IO) { library.systemReady().let { it to (it && !library.hasWine()) } }
             if (!ready && install?.failed != true && install?.running != true) installSystem()
@@ -179,7 +274,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun installSystem(again: Boolean = false) {
-        if (install?.running == true) return
+        if (install?.running == true || importingSetup) return
         SystemSetup.consume(getApplication())
         install = Install(first = !again && (install?.first ?: true))
         SystemSetup.start(getApplication(), again)

@@ -169,14 +169,14 @@ fun GameMenu(session: GameSession, page: Page, hud: HudSettings, actions: MenuAc
     }
     Column(
         modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(10.dp)
-            .width(if (page != Page.MAIN) 328.dp else if (columns(session, microphone) == 4) 296.dp else 340.dp)
+            .width(if (page != Page.MAIN) 288.dp else if (columns(session, microphone) == 4) 260.dp else 300.dp)
             .madeira(24.dp, MENU_BACKING)
             // taps on the panel itself must not reach the scrim behind it, which closes the menu
             .swallowTaps()
             .onFocusChanged { scope.focused = it.hasFocus }
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 8.dp),
     ) {
-        Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (page != Page.MAIN) {
                 RoundButton(Icons.Back, "Back", size = 32.dp, onArt = true) { actions.open(page.parent ?: Page.MAIN) }
                 Spacer(Modifier.width(10.dp))
@@ -193,7 +193,7 @@ fun GameMenu(session: GameSession, page: Page, hud: HudSettings, actions: MenuAc
             Column(
                 // Keep the focus ring clear at both ends, with enough scroll tail to reveal the last focused control.
                 Modifier.weight(1f, fill = false).fillMaxWidth().fadingEnds(scroll).verticalScroll(scroll).padding(vertical = 4.dp).focusRequester(scope.whole).focusGroup(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 when (page) {
                     Page.MAIN -> MainPage(session, microphone, actions)
@@ -208,7 +208,7 @@ fun GameMenu(session: GameSession, page: Page, hud: HudSettings, actions: MenuAc
                     Page.FRIENDS -> session.friends?.let { FriendsPage(it) }
                     Page.LOGS -> session.logs?.let { LogsPage(it) }
                 }
-                Spacer(Modifier.height(40.dp))
+                if (page != Page.MAIN) Spacer(Modifier.height(40.dp))
             }
         }
     }
@@ -292,7 +292,7 @@ private fun Modifier.touchButton(tint: Int, expressiveSurface: Int?): Modifier {
 
 /** Four tiles to a row while two rows hold them all, else five: the menu stays low over the game. */
 private fun columns(session: GameSession, microphone: Boolean): Int {
-    val tiles = 8 + listOf(session.friends != null, session.pictureInPictureAvailable, session.logs != null, microphone).count { it }
+    val tiles = 9 + listOf(session.friends != null, session.pictureInPictureAvailable, session.logs != null, microphone).count { it }
     return if (tiles <= 8) 4 else 5
 }
 
@@ -329,6 +329,7 @@ private fun ColumnScope.MainPage(session: GameSession, microphone: Boolean, acti
         }
         if (session.pictureInPictureAvailable) add { Tile(Icons.Window, "Picture in picture", it) { actions.close(); session.enterPictureInPicture() } }
         if (session.logs != null) add { Tile(Icons.Log, "Logs", it.padReturn(Page.LOGS.name)) { open(Page.LOGS) } }
+        add { Tile(Icons.Picture, "Screenshot", it) { actions.close(); session.takeScreenshot() } }
         add { Tile(Icons.Record, if (session.recording) "Stop recording" else "Record", it, on = session.recording) { actions.close(); session.toggleRecording() } }
         add { HoldTile(Icons.Power, "Hold to exit", it) { session.leave() } }
     }
@@ -384,7 +385,7 @@ private fun Tile(
         val expressiveSurface = if (ExpressiveLook) {
             (if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant).toArgb()
         } else null
-        val face = Modifier.size(46.dp).touchButton(tint, expressiveSurface).drawWithContent {
+        val face = Modifier.size(40.dp).touchButton(tint, expressiveSurface).drawWithContent {
             drawContent()
             if (ring > 0f) {
                 val line = 3.dp.toPx()
@@ -399,9 +400,9 @@ private fun Tile(
             }
         }
         Box(face, contentAlignment = Alignment.Center) {
-            Icon(icon, null, Modifier.size(22.dp), tint = if (danger && !on) Danger else Ink)
+            Icon(icon, null, Modifier.size(20.dp), tint = if (danger && !on) Danger else Ink)
         }
-        Spacer(Modifier.height(5.dp))
+        Spacer(Modifier.height(3.dp))
         Text(
             label, color = if (danger) Danger else Ink, style = MaterialTheme.typography.labelSmall.copy(shadow = Halo, lineHeight = 13.sp),
             textAlign = TextAlign.Center, minLines = 2, maxLines = 2,

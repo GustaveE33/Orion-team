@@ -9,6 +9,7 @@ import com.orion.emu.container.Shortcut;
 import com.orion.emu.core.AppUtils;
 import com.orion.emu.core.GPUInformation;
 import com.orion.emu.core.RamBooster;
+import com.orion.emu.ingame.GameLayer;
 import com.orion.emu.xenvironment.EnvironmentComponent;
 
 import java.io.BufferedReader;
@@ -386,7 +387,7 @@ public class RamBoosterComponent extends EnvironmentComponent {
         if (stopped) return;
         if (isBoosting.compareAndSet(false, true)) {
             if (isToastEnabled()) {
-                AppUtils.showToast(environment.getContext(), "RAM Booster: Boosting...");
+                notifyUser("RAM Booster", "Boosting...");
             }
 
             ExecutorService boostExecutor = Executors.newSingleThreadExecutor();
@@ -440,14 +441,14 @@ public class RamBoosterComponent extends EnvironmentComponent {
                         saturatedCounter = 0;
                         Log.i(TAG, "Boost Result: Freed " + gainMB + "MB");
                         if (!stopped && isToastEnabled()) {
-                            AppUtils.showToast(environment.getContext(), "RAM Booster: +" + gainMB + "MB");
+                            notifyUser("RAM Booster", "+" + gainMB + " MB freed");
                         }
                     } else {
                         saturatedCounter++;
                         if (saturatedCounter >= 4 || (currentUsage >= 88 && saturatedCounter >= 2)) {
                             saturationBackoff = System.currentTimeMillis() + 300000;
                             if (!stopped && isToastEnabled()) {
-                                AppUtils.showToast(environment.getContext(), "RAM Booster: Max Reached (Saturated)");
+                                notifyUser("RAM Booster", "Memory limit reached");
                             }
                         }
                     }
@@ -458,6 +459,12 @@ public class RamBoosterComponent extends EnvironmentComponent {
                 }
             });
             boostExecutor.shutdown();
+        }
+    }
+
+    private void notifyUser(String title, String text) {
+        if (!GameLayer.postNotice(title, text)) {
+            AppUtils.showToast(environment.getContext(), title + ": " + text);
         }
     }
 }

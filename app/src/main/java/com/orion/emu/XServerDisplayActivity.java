@@ -1670,7 +1670,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
         }
         final GameRecorder recorder = gameRecorder;
         if (recorder.isRecording()) {
-            recorder.stop(() -> runOnUiThread(() -> showToast(this, "Recording saved to Movies/Orion")));
+            recorder.stop(() -> layer.notice("Recording", "Saved to Movies/Orion"));
             if (recordingBadge != null) recordingBadge.refresh();
         } else {
             final RecordingSettings settings = RecordingSettings.load(androidx.preference.PreferenceManager.getDefaultSharedPreferences(this));
@@ -1680,17 +1680,13 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
                 runOnUiThread(() -> {
                     if (recordingBadge != null) recordingBadge.refresh();
                     if (!ok) {
-                        showToast(this, "Could not start recording");
+                        layer.notice("Recording", "Could not start recording");
                     } else if (recorder.hasAudio()) {
-                        showToast(this, "Recording started");
+                        layer.notice("Recording", "Started");
                     } else if (recorder.getAudioError().isEmpty()) {
-                        showToast(this, "Recording started (sound is off in Orion settings)");
+                        layer.notice("Recording", "Started without sound");
                     } else if (!isFinishing() && !isDestroyed()) {
-                        new androidx.appcompat.app.AlertDialog.Builder(this)
-                            .setTitle("Recording started (no sound)")
-                            .setMessage("audioDriver=" + audioDriver + "\n" + recorder.getAudioError())
-                            .setPositiveButton("OK", null)
-                            .show();
+                        layer.notice("Recording", "Started without sound; check audio settings");
                     }
                 });
             }, "GameRecorder-start").start();
@@ -1720,7 +1716,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
         // waits for the render thread: not on the UI thread
         new Thread(() -> {
             boolean ok = Screenshot.save(this, xServerView);
-            runOnUiThread(() -> showToast(this, ok ? "Screenshot saved to Pictures/Orion" : "Could not take a screenshot"));
+            if (layer != null) {
+                layer.notice("Screenshot", ok ? "Saved to Pictures/Orion" : "Could not take a screenshot");
+            } else {
+                runOnUiThread(() -> showToast(this, ok ? "Screenshot saved to Pictures/Orion" : "Could not take a screenshot"));
+            }
         }, "Screenshot").start();
     }
 
