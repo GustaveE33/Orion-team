@@ -208,7 +208,7 @@ fun GameMenu(session: GameSession, page: Page, hud: HudSettings, actions: MenuAc
                     Page.FRIENDS -> session.friends?.let { FriendsPage(it) }
                     Page.LOGS -> session.logs?.let { LogsPage(it) }
                 }
-                Spacer(Modifier.height(40.dp))
+                if (page != Page.MAIN) Spacer(Modifier.height(40.dp))
             }
         }
     }
