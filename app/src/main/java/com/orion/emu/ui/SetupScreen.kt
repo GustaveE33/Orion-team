@@ -621,7 +621,10 @@ private fun SetupEditor.Direct3DSection(model: LibraryViewModel) {
             }, icon = Icons.Eye)
         }
         SettingsGroup("Direct3D 12") {
-            Pick("VKD3D-Proton", O.vkd3d, choices.vkd3d, notes = mapOf("None" to "Wine's own Direct3D 12 stays"), mark = Mark.VKD3D)
+            Pick("VKD3D version", O.vkd3d, choices.vkd3d, notes = mapOf(
+                "None" to "Wine's own Direct3D 12 stays",
+                "mld3d" to "MLD3D, a VKD3D-Proton fork for Mali",
+            ), mark = Mark.VKD3D)
             if (this@Direct3DSection[O.vkd3d] != "None") Pick(
                 "Feature level", O.vkd3dLevel, listOf("12_2", "12_1", "12_0", "11_1", "11_0", "10_1", "10_0", "9_3").map { Choice(it, it.replace('_', '.')) },
                 icon = Icons.Levels,

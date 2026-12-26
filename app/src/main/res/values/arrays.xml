@@ -190,6 +190,7 @@
     </string-array>
     <string-array name="vkd3d_version_entries">
         <item>None</item>
+        <item>mld3d</item>
         <item>2.8</item>
         <item>2.14.1</item>
     </string-array>
