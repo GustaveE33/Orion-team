@@ -31,6 +31,7 @@ object OptionalPacks {
     fun title(id: String): String {
         val name = id.substringAfterLast('/').removeSuffix(".tzst")
         return when {
+            name == "vkd3d-mld3d" -> "MLD3D"
             name.startsWith("vkd3d-") -> "VKD3D-Proton ${name.removePrefix("vkd3d-")}"
             name.startsWith("dxvk-") -> "DXVK ${name.removePrefix("dxvk-")}"
             name.startsWith("wowbox64-") -> "WoWBox64 ${name.removePrefix("wowbox64-")}"

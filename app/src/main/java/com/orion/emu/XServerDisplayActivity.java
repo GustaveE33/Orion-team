@@ -1814,7 +1814,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
         String vkd3d = dxwrapperConfig.get("vkd3dVersion");
         String directDraw = dxwrapperConfig.get("ddrawrapper");
         com.orion.emu.hud.GraphicsInUse.Layers layers = new com.orion.emu.hud.GraphicsInUse.Layers(api,
-                vkd3d.isEmpty() || vkd3d.equals("None") ? null : "VKD3D-Proton " + vkd3d,
+                vkd3d.isEmpty() || vkd3d.equals("None") ? null : vkd3d.equals("mld3d") ? "MLD3D" : "VKD3D-Proton " + vkd3d,
                 directDraw.isEmpty() || directDraw.equals("none") ? null : directDraw);
         String gpu = GPUInformation.getRenderer(null, this);
         String size = xServer.screenInfo.width + " × " + xServer.screenInfo.height;

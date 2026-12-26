@@ -1,6 +1,6 @@
 name: Build
 
-# Every push and pull request on the beta-1 branch builds a debug APK and runs the unit tests.
+# Every push and pull request on beta-1 and Us5rman builds a debug APK and runs the unit tests.
 # A tag v* (for example v1.0.1) also builds the release APK, signs it with the release key that
 # lives in the repository's secrets, and attaches it, with its sha256, to a GitHub release.
 # The signed manifest that tells phones about a release is NOT made here: its key stays offline
@@ -8,22 +8,43 @@ name: Build
 
 on:
   push:
-    branches: [ "beta-1" ]
+    branches: [ "beta-1", "Us5rman" ]
     tags: [ "v*" ]
   pull_request:
-    branches: [ "beta-1" ]
+    branches: [ "beta-1", "Us5rman" ]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  mld3d:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Zstandard
+        run: sudo apt-get update && sudo apt-get install -y zstd
+      - name: Fetch latest MaliBridge release and package MLD3D
+        run: python3 .github/scripts/prepare_mld3d.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mld3d-runtime
+          path: |
+            app/src/main/assets/dxwrapper/vkd3d-mld3d.tzst
+            app/src/main/assets/licenses/mld3d/**
+          if-no-files-found: error
+
   test:
+    needs: mld3d
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+      - uses: actions/download-artifact@v4
+        with:
+          name: mld3d-runtime
+          path: app/src/main/assets
       - uses: actions/setup-java@v4
         with:
           java-version: '17'
@@ -65,7 +86,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: test
+    needs: [mld3d, test]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -73,6 +94,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+      - uses: actions/download-artifact@v4
+        with:
+          name: mld3d-runtime
+          path: app/src/main/assets
       - uses: actions/setup-java@v4
         with:
           java-version: '17'
