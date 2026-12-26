@@ -1716,7 +1716,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
         // waits for the render thread: not on the UI thread
         new Thread(() -> {
             boolean ok = Screenshot.save(this, xServerView);
-            runOnUiThread(() -> showToast(this, ok ? "Screenshot saved to Pictures/Orion" : "Could not take a screenshot"));
+            if (layer != null) {
+                layer.notice("Screenshot", ok ? "Saved to Pictures/Orion" : "Could not take a screenshot");
+            } else {
+                runOnUiThread(() -> showToast(this, ok ? "Screenshot saved to Pictures/Orion" : "Could not take a screenshot"));
+            }
         }, "Screenshot").start();
     }
 
