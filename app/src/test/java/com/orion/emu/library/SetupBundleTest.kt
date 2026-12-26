@@ -195,4 +195,163 @@ class SetupBundleTest {
         assertTrue(Files.isSymbolicLink(outSym))
         assertEquals(longTarget, Files.readSymbolicLink(outSym).toString())
     }
+
+    @Test
+    fun sanitizeBackupNameAndPreviewHandleInvalidCharsAndDates() {
+        val def = "2026-12-26 10-47"
+        assertEquals("$def.zip", SetupBundle.previewZipFileName("", def))
+        assertEquals("$def.zip", SetupBundle.previewZipFileName("   ", def))
+        assertEquals("Before DXVK Test.zip", SetupBundle.previewZipFileName("Before DXVK Test.zip", def))
+        assertEquals("Test-1-2.zip", SetupBundle.previewZipFileName("Test:1/2*?", def))
+        assertEquals("", SetupBundle.sanitizeBackupName(".."))
+        assertEquals("", SetupBundle.sanitizeBackupName("/\\"))
+    }
+
+    @Test
+    fun resolveZipTargetAvoidsOverwritingExistingBackups() {
+        val dir = tmp.newFolder("multi_backups")
+        val first = SetupBundle.resolveZipTarget(dir, "Clean Setup", now = 1_766_700_000_000L)
+        assertEquals("Clean Setup.zip", first.name)
+        first.writeText("zip1")
+
+        val second = SetupBundle.resolveZipTarget(dir, "Clean Setup", now = 1_766_700_000_000L)
+        assertEquals("Clean Setup (2).zip", second.name)
+        second.writeText("zip2")
+
+        val third = SetupBundle.resolveZipTarget(dir, "Clean Setup", now = 1_766_700_000_000L)
+        assertEquals("Clean Setup (3).zip", third.name)
+    }
+
+    @Test
+    fun writePortableZipAndInspectZipFileRoundTripMetaFirstAndStoredPayloads() {
+        val stage = tmp.newFolder("zip_stage")
+        val fakeImageFs = File(stage, "imagefs.tzst").apply { writeBytes(byteArrayOf(0x28, 0xB5.toByte(), 0x2F, 0xFD.toByte(), 1, 2, 3)) }
+        val fakeAccounts = File(stage, "accounts.json").apply {
+            writeText("""{"steam":{"name":"lokey","token":"tok"}}""")
+        }
+        val meta = org.json.JSONObject()
+            .put("format", 4)
+            .put("created", 1_766_740_000_000L)
+            .put("app", "1.0.0-beta.5")
+            .put(
+                "items",
+                org.json.JSONArray()
+                    .put(
+                        org.json.JSONObject()
+                            .put("id", SetupBundle.ITEM_SYSTEM_IMAGEFS)
+                            .put("category", "system")
+                            .put("title", "Linux system files (ImageFs)")
+                            .put("detail", "Core Linux"),
+                    )
+                    .put(
+                        org.json.JSONObject()
+                            .put("id", SetupBundle.ITEM_ACCOUNTS_STEAM)
+                            .put("category", "accounts")
+                            .put("title", "Steam")
+                            .put("detail", "Account: lokey"),
+                    ),
+            )
+            .put("containersFull", org.json.JSONArray().put(org.json.JSONObject().put("id", 1).put("name", "Default")))
+
+        val outZip = File(tmp.root, "lokey-test.zip")
+        SetupBundle.writePortableZip(
+            destFile = outZip,
+            metaJsonBytes = meta.toString().toByteArray(),
+            payloads = listOf(
+                SetupBundle.ZipPayload("imagefs.tzst", fakeImageFs, stored = true),
+                SetupBundle.ZipPayload("accounts.json", fakeAccounts, stored = false),
+            ),
+        )
+
+        // Verify central directory + order (setup-meta.json first, imagefs.tzst STORED, accounts.json DEFLATED)
+        org.apache.commons.compress.archivers.zip.ZipFile(outZip).use { zf ->
+            val names = zf.entriesInPhysicalOrder.asSequence().map { it.name }.toList()
+            assertEquals("setup-meta.json", names.first())
+            assertEquals(java.util.zip.ZipEntry.STORED, zf.getEntry("imagefs.tzst").method)
+            assertEquals(java.util.zip.ZipEntry.DEFLATED, zf.getEntry("accounts.json").method)
+        }
+
+        val inspected = SetupBundle.inspectZipFile(outZip)!!
+        assertEquals("lokey-test", inspected.name)
+        assertEquals(1_766_740_000_000L, inspected.summary.created)
+        assertEquals("1.0.0-beta.5", inspected.summary.appVersion)
+        assertEquals(1, inspected.summary.containers)
+        assertEquals(listOf("Steam"), inspected.summary.accounts)
+        assertEquals(setOf(SetupBundle.Category.SYSTEM, SetupBundle.Category.ACCOUNTS), inspected.summary.available)
+        assertEquals(2, inspected.items.size)
+
+        // Unrelated zip without setup-meta or Orion entries returns null
+        val trueOther = File(tmp.root, "other.zip")
+        org.apache.commons.compress.archivers.zip.ZipArchiveOutputStream(trueOther).use { zos ->
+            zos.putArchiveEntry(org.apache.commons.compress.archivers.zip.ZipArchiveEntry("hello.txt"))
+            zos.write("world".toByteArray())
+            zos.closeArchiveEntry()
+            zos.finish()
+        }
+        assertEquals(null, SetupBundle.inspectZipFile(trueOther))
+    }
+
+    @Test
+    fun shouldIncludeContentPathFiltersSpecificWineBuildsDriversAndLayers() {
+        val selected = setOf(
+            "${SetupBundle.ITEM_SYSTEM_WINE_PREFIX}Proton/proton-11-arm64ec",
+            SetupBundle.ITEM_SYSTEM_LAYERS,
+        )
+        assertTrue(SetupBundle.shouldIncludeContentPath("Proton", selected))
+        assertTrue(SetupBundle.shouldIncludeContentPath("Proton/proton-11-arm64ec/bin/wine", selected))
+        assertFalse(SetupBundle.shouldIncludeContentPath("Wine", selected))
+        assertFalse(SetupBundle.shouldIncludeContentPath("Proton/proton-10-4-arm64ec/bin/wine", selected))
+        assertFalse(SetupBundle.shouldIncludeContentPath("adrenotools/turnip/meta.json", selected))
+        assertTrue(SetupBundle.shouldIncludeContentPath("DXVK/dxvk-2.4/profile.json", selected))
+    }
+
+    @Test
+    fun filterBackupZipEntriesSeparatesPrefsLibraryControlsAndBlocksStorePrefsLeak() {
+        val raw = linkedMapOf(
+            "manifest.json" to """{"format":1,"created":123,"app":"beta","containers":[1],"games":["g1"]}""".toByteArray(),
+            "settings/default.json" to """{"k":["b",true]}""".toByteArray(),
+            "settings/steam.json" to """{"secret":["s","x"]}""".toByteArray(),
+            "containers/1/config.json" to """{"id":1}""".toByteArray(),
+            "library/g1/info.json" to """{"name":"Game"}""".toByteArray(),
+            "profiles/pad.icp" to """{}""".toByteArray(),
+        )
+        val controlsOnly = SetupBundle.filterBackupZipEntries(raw, includeLibrary = false, includeControls = true, includePrefs = false)
+        assertTrue("manifest.json" in controlsOnly)
+        assertTrue("profiles/pad.icp" in controlsOnly)
+        assertFalse("containers/1/config.json" in controlsOnly)
+        assertFalse("library/g1/info.json" in controlsOnly)
+        assertFalse("settings/default.json" in controlsOnly)
+        assertFalse("settings/steam.json" in controlsOnly)
+    }
+
+    @Test
+    fun deleteBackupsRemovesOnlySelectedZipArchivesAndPreservesOthers() {
+        val dir = tmp.newFolder("delete_select")
+        val f1 = File(dir, "keep-me.zip").apply { writeText("z1") }
+        val f2 = File(dir, "drop-one.zip").apply { writeText("z2") }
+        val f3 = File(dir, "drop-two.zip").apply { writeText("z3") }
+        val ext = File(tmp.root, "external-keep.zip").apply { writeText("ext") }
+
+        fun entry(file: File, external: Boolean = false) = SetupBundle.BackupEntry(
+            id = file.absolutePath,
+            name = file.nameWithoutExtension,
+            file = file,
+            legacyDir = null,
+            isExternal = external,
+            summary = SetupBundle.Summary(100L, "beta", 0, 0, file.length(), emptySet(), emptyList()),
+            items = emptyList(),
+        )
+
+        SetupBundle.deleteEntries(
+            listOf(
+                entry(f2),
+                entry(f3),
+                entry(ext, external = true),
+            ),
+        )
+        assertTrue(f1.isFile)
+        assertFalse(f2.exists())
+        assertFalse(f3.exists())
+        assertTrue(ext.isFile)
+    }
 }

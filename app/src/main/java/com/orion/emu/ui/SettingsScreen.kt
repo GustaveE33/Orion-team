@@ -170,7 +170,7 @@ fun SettingsScreen(model: LibraryViewModel, host: Host, landscape: Boolean, padd
                 )
                 SettingRow("Components", detail = "Wine, Direct3D, emulator and graphics packages", onClick = { model.open(Screen.Components) }, icon = Icons.Package)
                 SettingRow("Frame Gen (Lossless.dll)", detail = losslessStatus.detail, onClick = { losslessNote = null; losslessDialog = true }, icon = Icons.Bolt)
-                SettingRow("Backup and restore", detail = "Choose what to back up or restore in Orion/SetupBackup", onClick = { model.open(Screen.Backup) }, icon = Icons.Save)
+                SettingRow("Backup and restore", detail = "Back up to .zip files or restore in Orion/SetupBackup", onClick = { model.open(Screen.Backup) }, icon = Icons.Save)
             }
         }
         item {

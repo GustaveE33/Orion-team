@@ -171,7 +171,11 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /** Restores exported packages, system files, containers, logins, saves and all settings, then lets SystemSetup verify what is ready. */
-    fun importSetup(onError: (String) -> Unit) {
+    fun importSetup(
+        entry: com.orion.emu.library.SetupBundle.BackupEntry? = null,
+        selectedItems: Set<String>? = null,
+        onError: (String) -> Unit,
+    ) {
         if (importingSetup) return
         val app = getApplication<Application>()
         importingSetup = true
@@ -180,21 +184,33 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             try {
                 val res = withContext(Dispatchers.IO) {
                     runCatching {
-                        com.orion.emu.library.SetupBundle.importAll(app, library, categories = null) { pct, status ->
-                            viewModelScope.launch(Dispatchers.Main) {
-                                if (importingSetup) {
-                                    install = Install(first = true, running = true, installing = true, label = status, percent = pct.coerceIn(0, 99))
+                        if (entry != null) {
+                            com.orion.emu.library.SetupBundle.importBackup(app, entry, library, categories = null, selectedItems = selectedItems) { pct, status ->
+                                viewModelScope.launch(Dispatchers.Main) {
+                                    if (importingSetup) {
+                                        install = Install(first = true, running = true, installing = true, label = status, percent = pct.coerceIn(0, 99))
+                                    }
+                                }
+                            }
+                        } else {
+                            com.orion.emu.library.SetupBundle.importAll(app, library, categories = null, selectedItems = selectedItems) { pct, status ->
+                                viewModelScope.launch(Dispatchers.Main) {
+                                    if (importingSetup) {
+                                        install = Install(first = true, running = true, installing = true, label = status, percent = pct.coerceIn(0, 99))
+                                    }
                                 }
                             }
                         }
                     }
                 }
-                res.onSuccess {
+                res.onSuccess { result ->
                     applyRestoredState(refreshStores = false)
-                    importedSetup = true
+                    com.orion.emu.library.SetupBundle.clearPickedCache(app)
+                    importedSetup = result.systemRestored || withContext(Dispatchers.IO) { library.systemReady() }
                     importingSetup = false
                     SystemSetup.recheck(app)
                 }.onFailure { err ->
+                    com.orion.emu.library.SetupBundle.clearPickedCache(app)
                     importingSetup = false
                     importedSetup = false
                     val s = SystemSetup.state.value
@@ -208,6 +224,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     onError(err.message ?: "Import failed")
                 }
             } catch (e: CancellationException) {
+                com.orion.emu.library.SetupBundle.clearPickedCache(app)
                 importingSetup = false
                 importedSetup = false
                 throw e
