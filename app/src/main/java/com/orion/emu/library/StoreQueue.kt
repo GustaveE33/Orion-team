@@ -26,13 +26,6 @@ object StoreQueue {
         while (network.activeNetwork == null && !stop()) delay(3_000)
     }
 
-    /** Whether the internet is really reachable, not only a network joined. */
-    fun online(context: Context): Boolean {
-        val manager = context.getSystemService(ConnectivityManager::class.java)
-        val can = manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
-        return can.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-    }
-
     /** Whether a failure is the kind a new try can cure: the connection, a busy server. */
     fun passing(e: Throwable): Boolean = when {
         e is Hopeless -> false
@@ -58,7 +51,6 @@ object StoreQueue {
         offline: (Throwable) -> Unit,
         network: suspend () -> Unit,
         waits: LongArray = WAITS,
-        online: () -> Boolean = { true },
         attempt: suspend (verify: Boolean, began: () -> Unit) -> Unit,
     ) {
         var tries = 0
@@ -74,10 +66,9 @@ object StoreQueue {
                 val now = done()
                 if (now > reached) tries = 0
                 reached = maxOf(reached, now)
-                // without internet it is never given up: the download carries on by itself when the connection returns
-                if (hopeless(e) || !passing(e) || (tries >= waits.size && online())) throw e
+                if (hopeless(e) || !passing(e) || tries >= waits.size) throw e
                 offline(e)
-                delay(waits[minOf(tries++, waits.lastIndex)])
+                delay(waits[tries++])
                 network()
                 if (stopped()) throw stop()
             }

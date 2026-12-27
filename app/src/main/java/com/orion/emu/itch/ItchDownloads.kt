@@ -179,7 +179,6 @@ object ItchDownloads {
                             )
                         },
                         network = { StoreQueue.waitForNetwork(app) { flag.get() } },
-                        online = { StoreQueue.online(app) },
                     ) { _, began -> attempt(app, game, uploadId, flag, began) }
                 }
             } catch (_: ItchCancelled) {
