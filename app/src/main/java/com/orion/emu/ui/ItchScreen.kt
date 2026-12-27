@@ -752,7 +752,7 @@ private fun ItchCatalogCard(game: ItchGame, modifier: Modifier = Modifier, onCli
     Column(modifier.pressable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(616f / 353f).shadow(14.dp, shape).clip(shape)
-                .background(SurfaceInk.copy(alpha = 0.08f)),
+                .background(Ink.copy(alpha = 0.08f)),
             contentAlignment = Alignment.Center,
         ) {
             if (game.image.isNotBlank()) WebArt(listOf(game.image), game.title, Modifier.fillMaxSize())
