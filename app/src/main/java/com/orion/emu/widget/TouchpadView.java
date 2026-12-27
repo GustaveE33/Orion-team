@@ -3,6 +3,7 @@ package com.orion.emu.widget;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.StateListDrawable;
@@ -36,6 +37,8 @@ public class TouchpadView extends View {
     public static final byte CURSOR_ACCELERATION_THRESHOLD = 6;
     private final Finger[] fingers = new Finger[MAX_FINGERS];
     private byte numFingers = 0;
+    // the most fingers down at once since the screen was last empty
+    private byte maxFingers = 0;
     private float sensitivity = 1.0f;
     private boolean pointerButtonLeftEnabled = true;
     private boolean pointerButtonRightEnabled = true;
@@ -184,14 +187,49 @@ public class TouchpadView extends View {
         }
     }
 
-//    public void setTouchscreenMode(boolean isTouchscreenMode) {
-//        this.isTouchscreenMode = isTouchscreenMode;
-//    }
+    // "Touchscreen mouse" mode; null while it is off
+    private TouchscreenGestures gestures;
+    private Runnable keyboardTapCallback;
+
+    public void setTouchscreenMouse(boolean on) {
+        if (gestures != null) gestures.reset();
+        gestures = on ? new TouchscreenGestures(this, xServer, xform) : null;
+        if (gestures != null) gestures.setCallbacks(keyboardTapCallback, fourFingersTapCallback);
+        for (byte i = 0; i < MAX_FINGERS; i++) fingers[i] = null;
+        numFingers = 0;
+        invalidate();
+    }
+
+    public void setKeyboardTapCallback(Runnable keyboardTapCallback) {
+        this.keyboardTapCallback = keyboardTapCallback;
+        if (gestures != null) gestures.setCallbacks(keyboardTapCallback, fourFingersTapCallback);
+    }
+
+    /** Lets go of whatever a gesture is holding down. */
+    public void releaseGestures() {
+        if (gestures != null) gestures.reset();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasWindowFocus) {
+        super.onWindowFocusChanged(hasWindowFocus);
+        if (!hasWindowFocus) releaseGestures();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        releaseGestures();
+        super.onDetachedFromWindow();
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        super.onDraw(canvas);
+        if (gestures != null) gestures.draw(canvas);
+    }
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        boolean isTouchscreenMode = preferences.getBoolean("touchscreen_toggle", false);
-
         // Reset the timeout timer to keep controls visible
         resetTouchscreenTimeout();  // <-- Ensure the controls stay visible
 
@@ -200,9 +238,8 @@ public class TouchpadView extends View {
 
         if (toolType == MotionEvent.TOOL_TYPE_STYLUS) {
             return handleStylusEvent(event);
-        } else if (isTouchscreenMode && !xServer.isRelativeMouseMovement()) {
-            // Relative mouse (pointer-locked games) needs deltas, so it always uses the trackpad logic
-            return handleTouchscreenEvent(event);
+        } else if (gestures != null && !event.isFromSource(InputDevice.SOURCE_MOUSE)) {
+            return gestures.onTouchEvent(event);
         } else {
             return handleTouchpadEvent(event);
         }
@@ -299,6 +336,7 @@ public class TouchpadView extends View {
                 scrolling = false;
                 fingers[pointerId] = new Finger(event.getX(actionIndex), event.getY(actionIndex));
                 numFingers++;
+                maxFingers = numFingers == 1 ? 1 : (byte) Math.max(maxFingers, numFingers);
                 if (simTouchScreen) {
                     final Runnable clickDelay = () -> {
                         if (continueClick) {
@@ -327,6 +365,8 @@ public class TouchpadView extends View {
                             continueClick = System.currentTimeMillis() - fingers[0].touchTime > CLICK_DELAYED_TIME;
                     }
                 }
+                // three fingers are the keyboard gesture, never a click
+                if (numFingers >= 3) continueClick = false;
                 break;
             case MotionEvent.ACTION_MOVE:
                 if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
@@ -358,6 +398,10 @@ public class TouchpadView extends View {
                     handleFingerUp(fingers[pointerId]);
                     fingers[pointerId] = null;
                     numFingers--;
+                    // held or moved, for any length of time: three fingers at once bring up the keyboard
+                    if (numFingers == 0 && maxFingers == 3 && keyboardTapCallback != null
+                            && preferences.getBoolean(TouchscreenGestures.KEYBOARD_TAP, true))
+                        keyboardTapCallback.run();
                 }
                 break;
             case MotionEvent.ACTION_CANCEL:
@@ -369,104 +413,9 @@ public class TouchpadView extends View {
         return true;
     }
 
-    private boolean handleTouchscreenEvent(MotionEvent event) {
-        int action = event.getActionMasked();
-
-        switch (action) {
-            case MotionEvent.ACTION_DOWN:
-            case MotionEvent.ACTION_POINTER_DOWN:
-                handleTouchDown(event);
-                break;
-            case MotionEvent.ACTION_MOVE:
-                if (event.getPointerCount() == 2) {
-                    handleTwoFingerScroll(event);
-                } else {
-                    handleTouchMove(event);
-                }
-                break;
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_POINTER_UP:
-                if (event.getPointerCount() == 2) {
-                    handleTwoFingerTap(event);
-                } else {
-                    handleTouchUp(event);
-                }
-                break;
-            case MotionEvent.ACTION_CANCEL:
-                if (xServer.isRelativeMouseMovement()) {
-                    xServer.getWinHandler().mouseEvent(MouseEventFlags.LEFTUP, 0, 0, 0);
-                    xServer.getWinHandler().mouseEvent(MouseEventFlags.RIGHTUP, 0, 0, 0);
-                }
-                else {
-                    xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_LEFT);
-                    xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_RIGHT);
-                }
-                break;
-        }
-        return true;
-    }
-
-    private void handleTouchDown(MotionEvent event) {
-        float[] transformedPoint = XForm.transformPoint(xform, event.getX(), event.getY());
-        if (xServer.isRelativeMouseMovement())
-            xServer.getWinHandler().mouseEvent(MouseEventFlags.MOVE, (int)transformedPoint[0], (int)transformedPoint[1], 0);
-        else
-            xServer.injectPointerWarp((int) transformedPoint[0], (int) transformedPoint[1]); // new touch is a jump, not raw motion
-
-        // Handle long press for right click (or use a dedicated method to detect long press)
-        if (event.getPointerCount() == 1) {
-            if (xServer.isRelativeMouseMovement())
-                xServer.getWinHandler().mouseEvent(MouseEventFlags.LEFTDOWN, 0, 0, 0);
-            else
-                xServer.injectPointerButtonPress(Pointer.Button.BUTTON_LEFT);
-        }
-    }
-
-    private void handleTouchMove(MotionEvent event) {
-        float[] transformedPoint = XForm.transformPoint(xform, event.getX(), event.getY());
-        if (xServer.isRelativeMouseMovement())
-            xServer.getWinHandler().mouseEvent(MouseEventFlags.MOVE, (int)transformedPoint[0], (int)transformedPoint[1], 0);
-        else
-            xServer.injectPointerMove((int) transformedPoint[0], (int) transformedPoint[1]);
-    }
-
-    private void handleTouchUp(MotionEvent event) {
-        if (xServer.isRelativeMouseMovement())
-            xServer.getWinHandler().mouseEvent(MouseEventFlags.LEFTUP, 0, 0, 0);
-        else
-            xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_LEFT);
-    }
-
-    private void handleTwoFingerScroll(MotionEvent event) {
-        float scrollDistance = event.getY(0) - event.getY(1);
-        if (Math.abs(scrollDistance) > 10) {
-            if (scrollDistance > 0) {
-                xServer.injectPointerButtonPress(Pointer.Button.BUTTON_SCROLL_UP);
-                xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_SCROLL_UP);
-            } else {
-                xServer.injectPointerButtonPress(Pointer.Button.BUTTON_SCROLL_DOWN);
-                xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_SCROLL_DOWN);
-            }
-        }
-    }
-
-    private void handleTwoFingerTap(MotionEvent event) {
-        if (event.getPointerCount() == 2) {
-            if (xServer.isRelativeMouseMovement()) {
-                xServer.getWinHandler().mouseEvent(MouseEventFlags.RIGHTDOWN, 0, 0, 0);
-                xServer.getWinHandler().mouseEvent(MouseEventFlags.RIGHTUP, 0, 0, 0);
-            }
-            else {
-                xServer.injectPointerButtonPress(Pointer.Button.BUTTON_RIGHT);
-                xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_RIGHT);
-            }
-        }
-    }
-
-
-
     private void handleFingerUp(Finger finger1) {
-        switch (numFingers) {
+        // lifting a three or four finger gesture must not click on the way up
+        if (maxFingers < 3 || numFingers == 4) switch (numFingers) {
             case 1:
                 if (simTouchScreen) {
                     final Runnable clickDelay = () -> {
@@ -636,6 +585,7 @@ public class TouchpadView extends View {
 
     public void setFourFingersTapCallback(Runnable fourFingersTapCallback) {
         this.fourFingersTapCallback = fourFingersTapCallback;
+        if (gestures != null) gestures.setCallbacks(keyboardTapCallback, fourFingersTapCallback);
     }
 
     public boolean onExternalMouseEvent(MotionEvent event) {

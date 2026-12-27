@@ -41,6 +41,7 @@ import com.orion.emu.core.DefaultVersion
 import com.orion.emu.core.ExeIconExtractor
 import com.orion.emu.core.WineInfo
 import com.orion.emu.inputcontrols.InputControlsManager
+import com.orion.emu.widget.TouchscreenGestures
 import com.orion.emu.xenvironment.ImageFs
 import com.orion.emu.xenvironment.ImageFsInstaller
 import com.orion.emu.steam.SteamPlay
@@ -71,7 +72,7 @@ data class Game(
     val playtimeMs: Long,
     /** The Steam app id of a game Valve's client starts. */
     val steamApp: Int? = null,
-    /** The store a game was installed from other than Steam: [Store.GOG] or [Store.EPIC]. */
+    /** The store a game was installed from other than Steam: [Store.GOG], [Store.EPIC], or [Store.ITCH]. */
     val store: String? = null,
     /** For a game the account owns and the phone does not hold yet: its store and key ("epic:AppName"). Such a game has no shortcut or container. */
     val pending: String? = null,
@@ -83,6 +84,7 @@ data class Game(
 object Store {
     const val GOG = "gog"
     const val EPIC = "epic"
+    const val ITCH = "itch"
 
     /** A game of Steam that is in the library before it is installed (an installed one is told by its Steam app id). */
     const val STEAM = "steam"
@@ -326,12 +328,13 @@ class GameLibrary(context: Context) {
 
     /** The store behind a game: what it was added with, or else where its files are. */
     private fun storeOf(shortcut: Shortcut, program: File?): String? {
-        shortcut.getExtra("store").takeIf { it == Store.GOG || it == Store.EPIC }?.let { return it }
+        shortcut.getExtra("store").takeIf { it == Store.GOG || it == Store.EPIC || it == Store.ITCH }?.let { return it }
         if (shortcut.getExtra("execArgs").contains("-epicapp=")) return Store.EPIC
         val path = program?.path ?: return null
         return when {
             "/OrionGames/Epic/" in path || "/files/epic/games/" in path -> Store.EPIC
             "/OrionGames/GOG/" in path || "/files/gog/games/" in path -> Store.GOG
+            "/OrionGames/itch.io/" in path || "/files/itch/games/" in path -> Store.ITCH
             else -> null
         }
     }
@@ -905,7 +908,9 @@ class GameLibrary(context: Context) {
             dxvkOverlay = config.get("dxvkHud"),
             dxvkVersion = config.get("version"),
             frameLimit = limit.takeUnless { it.isEmpty() || it == "0" } ?: "off",
-            controlsProfile = shortcut.getExtra("controlsProfile").toIntOrNull()?.takeIf { it > 0 },
+            controlsProfile = shortcut.getExtra("controlsProfile").let { saved ->
+                if (saved == TouchscreenGestures.CHOICE) TouchscreenGestures.CHOICE_ID else saved.toIntOrNull()?.takeIf { it > 0 }
+            },
             arguments = shortcut.getExtra("execArgs"),
             changed = OVERRIDES.any { shortcut.getExtra(it).isNotEmpty() },
             engine = game.program?.let(GameEngine::of),
@@ -936,7 +941,10 @@ class GameLibrary(context: Context) {
             if (DXMLPolicy.isDxml(after.wrapper)) put(Option("dxwrapperConfig", "dxmlFrameLimit", "off"), after.frameLimit)
             else put(Option("dxwrapperConfig", "framerate", "0"), after.frameLimit.toIntOrNull()?.toString() ?: "0")
         }
-        if (after.controlsProfile != before.controlsProfile) put(Option("controlsProfile"), after.controlsProfile?.toString().orEmpty())
+        if (after.controlsProfile != before.controlsProfile) put(
+            Option("controlsProfile"),
+            if (after.controlsProfile == TouchscreenGestures.CHOICE_ID) TouchscreenGestures.CHOICE else after.controlsProfile?.toString().orEmpty(),
+        )
         if (after.arguments != before.arguments) put(Option("execArgs"), after.arguments.trim())
         saveSetup(game.containerId, game, changes)
     }
@@ -951,7 +959,12 @@ class GameLibrary(context: Context) {
         shortcut.saveData()
     }
 
-    fun controlProfiles(): List<Pair<Int, String>> = InputControlsManager(app).profiles.map { it.id to it.name }
+    /** The choices of "Touch controls": the layouts, with the touchscreen mouse under Virtual Gamepad. */
+    fun controlProfiles(): List<Pair<Int, String>> {
+        val layouts = InputControlsManager(app).profiles.map { it.id to it.name }
+        val at = layouts.indexOfFirst { it.second == "Virtual Gamepad" }.let { if (it < 0) layouts.size else it + 1 }
+        return layouts.take(at) + (TouchscreenGestures.CHOICE_ID to "Touchscreen mouse") + layouts.drop(at)
+    }
 
     // ---------------------------------------------------------------- all settings
 
