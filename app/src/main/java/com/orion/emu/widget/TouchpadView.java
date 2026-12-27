@@ -37,6 +37,8 @@ public class TouchpadView extends View {
     public static final byte CURSOR_ACCELERATION_THRESHOLD = 6;
     private final Finger[] fingers = new Finger[MAX_FINGERS];
     private byte numFingers = 0;
+    // the most fingers down at once since the screen was last empty
+    private byte maxFingers = 0;
     private float sensitivity = 1.0f;
     private boolean pointerButtonLeftEnabled = true;
     private boolean pointerButtonRightEnabled = true;
@@ -334,6 +336,7 @@ public class TouchpadView extends View {
                 scrolling = false;
                 fingers[pointerId] = new Finger(event.getX(actionIndex), event.getY(actionIndex));
                 numFingers++;
+                maxFingers = numFingers == 1 ? 1 : (byte) Math.max(maxFingers, numFingers);
                 if (simTouchScreen) {
                     final Runnable clickDelay = () -> {
                         if (continueClick) {
@@ -362,6 +365,8 @@ public class TouchpadView extends View {
                             continueClick = System.currentTimeMillis() - fingers[0].touchTime > CLICK_DELAYED_TIME;
                     }
                 }
+                // three fingers are the keyboard gesture, never a click
+                if (numFingers >= 3) continueClick = false;
                 break;
             case MotionEvent.ACTION_MOVE:
                 if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
@@ -393,6 +398,10 @@ public class TouchpadView extends View {
                     handleFingerUp(fingers[pointerId]);
                     fingers[pointerId] = null;
                     numFingers--;
+                    // held or moved, for any length of time: three fingers at once bring up the keyboard
+                    if (numFingers == 0 && maxFingers == 3 && keyboardTapCallback != null
+                            && preferences.getBoolean(TouchscreenGestures.KEYBOARD_TAP, true))
+                        keyboardTapCallback.run();
                 }
                 break;
             case MotionEvent.ACTION_CANCEL:
@@ -405,7 +414,8 @@ public class TouchpadView extends View {
     }
 
     private void handleFingerUp(Finger finger1) {
-        switch (numFingers) {
+        // lifting a three or four finger gesture must not click on the way up
+        if (maxFingers < 3 || numFingers == 4) switch (numFingers) {
             case 1:
                 if (simTouchScreen) {
                     final Runnable clickDelay = () -> {

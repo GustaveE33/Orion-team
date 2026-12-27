@@ -108,7 +108,7 @@ public class TouchscreenGestures {
                 break;
             case MotionEvent.ACTION_POINTER_DOWN:
                 fingers = Math.max(fingers, event.getPointerCount());
-                if (event.getPointerCount() > 2 && state != State.IDLE && state != State.DONE) {
+                if (event.getPointerCount() > 2 && state != State.IDLE) {
                     enterMany(event);
                 } else if (state == State.PENDING || state == State.HELD) {
                     cancelHold();
@@ -250,9 +250,11 @@ public class TouchscreenGestures {
                 if (quick) click(Pointer.Button.BUTTON_RIGHT, startMidX, startMidY);
                 break;
             case MANY:
-                if (!moved && event.getEventTime() - manyTime < MULTI_TAP_MS) {
-                    if (fingers == 3 && keyboardTapOn && keyboardCallback != null) keyboardCallback.run();
-                    else if (fingers == 4 && menuCallback != null) menuCallback.run();
+                // three fingers: held or moved, for any length of time. Four still have to tap.
+                if (fingers == 3) {
+                    if (keyboardTapOn && keyboardCallback != null) keyboardCallback.run();
+                } else if (fingers == 4 && !moved && event.getEventTime() - manyTime < MULTI_TAP_MS) {
+                    if (menuCallback != null) menuCallback.run();
                 }
                 break;
             default:
