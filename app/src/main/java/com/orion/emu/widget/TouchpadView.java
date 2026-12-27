@@ -200,6 +200,7 @@ public class TouchpadView extends View {
 
     public void setKeyboardTapCallback(Runnable keyboardTapCallback) {
         this.keyboardTapCallback = keyboardTapCallback;
+        if (gestures != null) gestures.setCallbacks(keyboardTapCallback, fourFingersTapCallback);
     }
 
     /** Lets go of whatever a gesture is holding down. */
@@ -574,6 +575,7 @@ public class TouchpadView extends View {
 
     public void setFourFingersTapCallback(Runnable fourFingersTapCallback) {
         this.fourFingersTapCallback = fourFingersTapCallback;
+        if (gestures != null) gestures.setCallbacks(keyboardTapCallback, fourFingersTapCallback);
     }
 
     public boolean onExternalMouseEvent(MotionEvent event) {

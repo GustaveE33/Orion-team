@@ -48,7 +48,7 @@ public class TouchscreenGestures {
 
     private State state = State.IDLE;
     private int first = -1, second = -1, fingers;
-    private long downTime;
+    private long downTime, manyTime;
     // in view pixels
     private float startX, startY, lastY, startSpan, lastSpan, startMidX, startMidY, lastMidY, scrollLeft, zoomLeft;
     private boolean moved, ctrlDown, ring;
@@ -99,7 +99,7 @@ public class TouchscreenGestures {
                 first = event.getPointerId(0);
                 second = -1;
                 fingers = 1;
-                downTime = event.getEventTime();
+                downTime = manyTime = event.getEventTime();
                 startX = event.getX();
                 startY = lastY = event.getY();
                 moved = false;
@@ -108,7 +108,9 @@ public class TouchscreenGestures {
                 break;
             case MotionEvent.ACTION_POINTER_DOWN:
                 fingers = Math.max(fingers, event.getPointerCount());
-                if (state == State.PENDING || state == State.HELD) {
+                if (event.getPointerCount() > 2 && state != State.IDLE && state != State.DONE) {
+                    enterMany(event);
+                } else if (state == State.PENDING || state == State.HELD) {
                     cancelHold();
                     second = event.getPointerId(index);
                     int a = event.findPointerIndex(first);
@@ -117,8 +119,6 @@ public class TouchscreenGestures {
                     startMidX = (event.getX(a) + event.getX(index)) / 2;
                     startMidY = lastMidY = (event.getY(a) + event.getY(index)) / 2;
                     state = State.TWO;
-                } else if (state == State.TWO && event.getPointerCount() > 2) {
-                    state = State.MANY;
                 }
                 break;
             case MotionEvent.ACTION_MOVE:
@@ -208,6 +208,22 @@ public class TouchscreenGestures {
         }
     }
 
+    /** Three or more fingers: undo any one/two-finger action already committed, and judge the tap from here. */
+    private void enterMany(MotionEvent event) {
+        if (state == State.DRAG) releaseDrag();
+        releaseCtrl();
+        finishClick();
+        cancelHold();
+        int a = event.findPointerIndex(first);
+        if (a >= 0) {
+            startX = event.getX(a);
+            startY = event.getY(a);
+        }
+        moved = false;
+        manyTime = event.getEventTime();
+        state = State.MANY;
+    }
+
     private void onUp(MotionEvent event) {
         boolean quick = event.getEventTime() - downTime < MULTI_TAP_MS;
         cancelHold();
@@ -234,7 +250,7 @@ public class TouchscreenGestures {
                 if (quick) click(Pointer.Button.BUTTON_RIGHT, startMidX, startMidY);
                 break;
             case MANY:
-                if (quick && !moved) {
+                if (!moved && event.getEventTime() - manyTime < MULTI_TAP_MS) {
                     if (fingers == 3 && keyboardTapOn && keyboardCallback != null) keyboardCallback.run();
                     else if (fingers == 4 && menuCallback != null) menuCallback.run();
                 }
