@@ -703,7 +703,7 @@ bool EGLRenderer::drawFrameGenerated(EGLBoolean &result) {
         fgShownSince++;
     };
 
-    if (!pair || hitch) {
+    if (!pair || (hitch && !fgForce.load())) {
         if (activeEngineChoice != 0)
             frameGen.prime();
         presentScene(frameGen.realTexture(), sceneWidth, sceneHeight);
