@@ -27,6 +27,7 @@ import android.app.PendingIntent;
 import android.content.Intent;
 import com.orion.emu.steam.SteamLaunchWatch;
 import com.orion.emu.steam.SteamPlay;
+import com.orion.emu.ui.Pad;
 import com.orion.emu.ui.LibraryActivity;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
@@ -1684,7 +1685,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
 
     @Override
     public void showKeyboard() {
-        if (layer != null && !ExternalController.getControllers().isEmpty()) layer.showPadKeyboard();
+        if (layer != null && (Pad.INSTANCE.getActive() || !ExternalController.getControllers().isEmpty())) layer.showPadKeyboard();
         else AppUtils.showKeyboard(this);
     }
 
