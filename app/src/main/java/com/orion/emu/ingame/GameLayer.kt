@@ -4,10 +4,7 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
 import com.orion.emu.ui.Pad
-import com.orion.emu.ui.PadKeyboardAction
 import com.orion.emu.ui.PadKeyboardDialog
-import com.orion.emu.ui.PadKeyboardKey
-import com.orion.emu.ui.PadKeyboardState
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -94,8 +91,6 @@ class GameLayer(private val activity: AppCompatActivity, private val view: Compo
     private class Message(val title: String, val text: String, val button: String, val done: () -> Unit)
     private var message by mutableStateOf<Message?>(null)
     private var padKeyboard by mutableStateOf(false)
-    private val padKeyboardState = PadKeyboardState()
-    private var padKeyboardClosingKey = KeyEvent.KEYCODE_UNKNOWN
     private var newsApp = 0
 
     val menuOpen: Boolean get() = menuShown.targetState
@@ -180,61 +175,11 @@ class GameLayer(private val activity: AppCompatActivity, private val view: Compo
         session.menuClosed()
     }
 
-    /** The connected controller's keyboard overlay; otherwise the activity keeps using Android's IME. */
+    /** The controller's focus-driven keyboard, selected only when a physical controller is connected. */
     fun showPadKeyboard() = onMain {
-        padKeyboardClosingKey = KeyEvent.KEYCODE_UNKNOWN
-        padKeyboardState.shift = false
+        Pad.active = true
         padKeyboard = true
         view.visibility = View.VISIBLE
-    }
-
-    fun handlesPadKeyboardKey(event: KeyEvent): Boolean = padKeyboard ||
-        (event.action == KeyEvent.ACTION_UP && event.keyCode == padKeyboardClosingKey)
-
-    /** Controller input while the overlay is open is consumed here instead of leaking into the game. */
-    fun padKeyboardKey(event: KeyEvent): Boolean {
-        if (!padKeyboard) {
-            if (event.action == KeyEvent.ACTION_UP && event.keyCode == padKeyboardClosingKey)
-                padKeyboardClosingKey = KeyEvent.KEYCODE_UNKNOWN
-            return true
-        }
-        if (!Pad.isPadKey(event)) return false
-        if (event.action == KeyEvent.ACTION_UP) return true
-        if (event.action != KeyEvent.ACTION_DOWN) return true
-        Pad.active = true
-        when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> padKeyboardState.move(event.keyCode)
-            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                if (event.repeatCount == 0) pressPadKeyboardKey(padKeyboardState.selected, event.keyCode)
-            }
-            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
-                padKeyboardClosingKey = event.keyCode
-                padKeyboard = false
-            }
-        }
-        return true
-    }
-
-    private fun pressPadKeyboardKey(key: PadKeyboardKey, closingKey: Int = KeyEvent.KEYCODE_UNKNOWN) {
-        when (key.action) {
-            PadKeyboardAction.TEXT -> {
-                val value = if (padKeyboardState.shift && key.text.length == 1 && key.text[0].isLetter()) key.text.uppercase() else key.text
-                value.forEach(::sendPadChar)
-                if (key.text.length == 1 && key.text[0].isLetter()) padKeyboardState.shift = false
-            }
-            PadKeyboardAction.SHIFT -> padKeyboardState.shift = !padKeyboardState.shift
-            PadKeyboardAction.BACKSPACE -> sendPadKey(KeyEvent.KEYCODE_DEL)
-            PadKeyboardAction.DONE -> {
-                sendPadKey(KeyEvent.KEYCODE_ENTER)
-                padKeyboardClosingKey = closingKey
-                padKeyboard = false
-            }
-            PadKeyboardAction.CLOSE -> {
-                padKeyboardClosingKey = closingKey
-                padKeyboard = false
-            }
-        }
     }
 
     private fun sendPadKey(code: Int, shift: Boolean = false) {
@@ -374,9 +319,10 @@ class GameLayer(private val activity: AppCompatActivity, private val view: Compo
             }
         }
         if (padKeyboard) PadKeyboardDialog(
-            state = padKeyboardState,
-            onPress = { pressPadKeyboardKey(it) },
-            onDismiss = { padKeyboard = false },
+            onInput = { text -> text.forEach(::sendPadChar) },
+            onBackspace = { sendPadKey(KeyEvent.KEYCODE_DEL) },
+            onClose = { padKeyboard = false },
+            onDone = { sendPadKey(KeyEvent.KEYCODE_ENTER); padKeyboard = false },
         )
         message?.let { shown ->
             GlassDialog(shown.title, onDismiss = {}) {

@@ -2526,7 +2526,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
         boolean menuUp = layer.getMenuOpen();
         if (inputControlsView != null && event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0 && (fromPad || isPhysicalKeyboard(event)))
             inputControlsView.onExternalInput();
-        if (fromPad && layer.handlesPadKeyboardKey(event)) return layer.padKeyboardKey(event);
         if (!fromPad || menuUp || menuByController()) menuChord.watch(event);
 
         // Android makes a Back of an unused controller button (B, mostly) and of Esc: that is the game's to use, never a wish for the menu
