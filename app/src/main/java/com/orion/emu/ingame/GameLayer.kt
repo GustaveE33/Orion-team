@@ -175,7 +175,7 @@ class GameLayer(private val activity: AppCompatActivity, private val view: Compo
         session.menuClosed()
     }
 
-    /** The controller's focus-driven keyboard, selected only when a physical controller is connected. */
+    /** The app's focus-driven keyboard, selected for external non-touch input instead of the touchscreen IME. */
     fun showPadKeyboard() = onMain {
         Pad.active = true
         padKeyboard = true

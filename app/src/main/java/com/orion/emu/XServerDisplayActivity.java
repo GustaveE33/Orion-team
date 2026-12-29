@@ -27,7 +27,6 @@ import android.app.PendingIntent;
 import android.content.Intent;
 import com.orion.emu.steam.SteamLaunchWatch;
 import com.orion.emu.steam.SteamPlay;
-import com.orion.emu.ui.Pad;
 import com.orion.emu.ui.LibraryActivity;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
@@ -164,6 +163,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
     private TouchpadView touchpadView;
     private XEnvironment environment;
     private GameLayer layer;
+    private boolean lastInputWasTouch = true;
     private boolean logsEnabled;
     private boolean stretched;
     // Wine's desktop window, and the display mode it was last given by a game
@@ -1685,7 +1685,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
 
     @Override
     public void showKeyboard() {
-        if (layer != null && (Pad.INSTANCE.getActive() || !ExternalController.getControllers().isEmpty())) layer.showPadKeyboard();
+        if (layer != null && !lastInputWasTouch) layer.showPadKeyboard();
         else AppUtils.showKeyboard(this);
     }
 
@@ -2447,7 +2447,17 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
     }
 
     @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            if (event.isFromSource(android.view.InputDevice.SOURCE_TOUCHSCREEN)) lastInputWasTouch = true;
+            else if (isExternalNonTouchInput(event.getDevice(), event.getSource())) lastInputWasTouch = false;
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    @Override
     public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (isExternalNonTouchInput(event.getDevice(), event.getSource())) lastInputWasTouch = false;
         // while the menu is up, sticks and wheels move through it
         if (layer != null && layer.getMenuOpen()) return super.dispatchGenericMotionEvent(event);
 
@@ -2520,10 +2530,21 @@ public class XServerDisplayActivity extends AppCompatActivity implements GameSes
                 || ExternalController.isGameController(event.getDevice());
     }
 
+    /** External physical controls switch keyboard requests away from the touch IME. */
+    private static boolean isExternalNonTouchInput(android.view.InputDevice device, int source) {
+        if (device == null || device.isVirtual()) return false;
+        return (source & android.view.InputDevice.SOURCE_KEYBOARD) == android.view.InputDevice.SOURCE_KEYBOARD
+                || (source & android.view.InputDevice.SOURCE_GAMEPAD) == android.view.InputDevice.SOURCE_GAMEPAD
+                || (source & android.view.InputDevice.SOURCE_JOYSTICK) == android.view.InputDevice.SOURCE_JOYSTICK
+                || (source & android.view.InputDevice.SOURCE_MOUSE) == android.view.InputDevice.SOURCE_MOUSE;
+    }
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
 
         boolean fromPad = isPadKey(event);
+        if (event.getAction() == KeyEvent.ACTION_DOWN && (fromPad || isPhysicalKeyboard(event) ||
+                isExternalNonTouchInput(event.getDevice(), event.getSource()))) lastInputWasTouch = false;
         boolean menuUp = layer.getMenuOpen();
         if (inputControlsView != null && event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0 && (fromPad || isPhysicalKeyboard(event)))
             inputControlsView.onExternalInput();
